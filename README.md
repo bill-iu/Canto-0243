@@ -22,7 +22,7 @@
 <!-- /version:zh-Hant -->
 
 <!-- words-count:zh-Hant -->
-目前總詞條列數：**264,637**（`lyrics.db` · `words` 表）
+目前總詞條列數：**264,331**（`lyrics.db` · `words` 表）
 <!-- /words-count:zh-Hant -->
 
 **v1.1.2 補詞、讀音與常用度更新（2026-11-08，覆蓋更新）**
