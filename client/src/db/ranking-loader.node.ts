@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { remapAakJyutping } from './aak-readings.ts';
 import { initRankingData, PRON_RANK_SORT } from './ranking.ts';
 
 function parseCharCsv(csvText: string): Record<string, number> {
@@ -33,7 +34,13 @@ function parseCharCsv(csvText: string): Record<string, number> {
       continue;
     }
     const rankVal = PRON_RANK_SORT[rankLabel] ?? 99;
-    out[`${ch}\t${jyut}`] = rankVal;
+    const key = `${ch}\t${jyut}`;
+    out[key] = Math.min(out[key] ?? rankVal, rankVal);
+    const remapped = remapAakJyutping(ch, jyut);
+    if (remapped !== jyut) {
+      const remappedKey = `${ch}\t${remapped}`;
+      out[remappedKey] = Math.min(out[remappedKey] ?? rankVal, rankVal);
+    }
   }
   return out;
 }
@@ -158,7 +165,10 @@ export function buildRankingData(repoRoot: string): {
   return {
     essay,
     curated,
-    pronRank: { ...parseCharCsv(charCsv), ...parseWordPronRanks(fs.readFileSync(wordRanksPath, 'utf8')) },
+    pronRank: (() => {
+      const charRanks = parseCharCsv(charCsv);
+      return { ...charRanks, ...parseWordPronRanks(fs.readFileSync(wordRanksPath, 'utf8')) };
+    })(),
     wordUsage: fs.existsSync(wordUsagePath) ? parseWordUsage(fs.readFileSync(wordUsagePath, 'utf8')) : {},
   };
 }
