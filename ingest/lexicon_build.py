@@ -7,9 +7,10 @@ from typing import List, Optional
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.lexicon.aak_readings import remap_aak_jyutping
 from app.lexicon.candidates import LexiconCandidate
 from app.lexicon.corrections import DEFAULT_TSV, load_corrections
-from app.utils.jyutping_codec import split_jyutping
+from app.utils.jyutping_codec import get_0243_code, split_jyutping
 from ingest.lexicon_merge import merge_lexicon_candidates
 from ingest.lexicon_overlay import apply_lexicon_overlay
 from ingest.lexicon_stats import lexicon_source_availability
@@ -83,7 +84,24 @@ def collect_lexicon_candidates(
         print(f"    layer-cache: off ({offs} source(s) parsed)")
     merged = merge_lexicon_candidates(layers)
     corrections = load_corrections(DEFAULT_TSV)
-    return apply_lexicon_overlay(merged, corrections)
+    return remap_aak_candidates(apply_lexicon_overlay(merged, corrections))
+
+
+def remap_aak_candidates(candidates: list[LexiconCandidate]) -> list[LexiconCandidate]:
+    """來源 hak／ak 讀音改寫成 aak-only 字嘅 haak／aak，並合併重複列。"""
+    by_key: dict[tuple[str, str], LexiconCandidate] = {}
+    for candidate in candidates:
+        jyutping = remap_aak_jyutping(candidate.char, candidate.jyutping)
+        code = get_0243_code(jyutping) or candidate.code
+        key = (candidate.char, jyutping)
+        current = candidate.with_reading(jyutping, code)
+        previous = by_key.get(key)
+        if previous is None:
+            by_key[key] = current
+            continue
+        sources = tuple(dict.fromkeys((*previous.sources, *current.sources)))
+        by_key[key] = LexiconCandidate(previous.char, previous.jyutping, previous.code, sources)
+    return list(by_key.values())
 
 
 def _candidate_row(c: LexiconCandidate) -> dict:

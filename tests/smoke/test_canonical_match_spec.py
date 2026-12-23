@@ -51,9 +51,9 @@ class CanonicalMatchSpecTests(unittest.TestCase):
         with Session() as db:
             for char, jyutping, code, initials, finals in [
                 ("墨", "mak6", "2", ["m"], ["ak"]),
-                ("黑客", "hak1 haak3", "34", ["h", "h"], ["ak", "aak"]),
+                ("黑客", "haak1 haak3", "34", ["h", "h"], ["aak", "aak"]),
                 ("麥片", "mak6 pin3", "24", ["m", "p"], ["ak", "in"]),
-                ("黑雨", "hak1 jyu5", "35", ["h", "j"], ["ak", "yu"]),
+                ("黑雨", "haak1 jyu5", "35", ["h", "j"], ["aak", "yu"]),
                 ("麥粉", "mak6 fan2", "29", ["m", "f"], ["ak", "an"]),
                 ("拍攝", "paak3 sip3", "44", ["p", "s"], ["aak", "ip"]),
             ]:
@@ -66,7 +66,7 @@ class CanonicalMatchSpecTests(unittest.TestCase):
             for mode in ("m1", "m2", "m3"):
                 with self.subTest(mode=mode):
                     rows = search_words(q="墨=4", mode=mode, db=db, limit=100, offset=0)
-                    expected = {"黑客", "麥片"} | ({"黑雨"} if mode != "m3" else set())
+                    expected = {"麥片"}
                     self.assertEqual({row["char"] for row in rows}, expected)
 
     def test_legacy_adapter_returns_a_canonical_value(self) -> None:

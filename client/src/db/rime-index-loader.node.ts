@@ -10,6 +10,7 @@ import {
   STANDALONE_NASAL_FINALS,
   syllableLetters,
 } from './jyutping-codec.ts';
+import { remapAakJyutping } from './aak-readings.ts';
 import { initRhymeLetterIndex, normalizeRhymeLetters, syllableMatchesRhymeFragment } from './rime-index.ts';
 
 const VOWEL_RHYME_LETTERS = new Set(['a', 'e', 'i', 'o', 'u']);
@@ -74,7 +75,7 @@ function parseCharCsvEntries(csvText: string): RimeEntry[] {
       continue;
     }
     const bucket = rowsByChar.get(ch) ?? [];
-    bucket.push({ rank: rankValue(pronRank), jyut });
+    bucket.push({ rank: rankValue(pronRank), jyut: remapAakJyutping(ch, jyut) });
     rowsByChar.set(ch, bucket);
   }
   const out: RimeEntry[] = [];
@@ -161,7 +162,7 @@ export function buildAnchorCharLetters(repoRoot: string): Record<string, string>
       continue;
     }
     const bucket = rowsByChar.get(ch) ?? [];
-    bucket.push({ rank: rankValue(pronRank), jyut });
+    bucket.push({ rank: rankValue(pronRank), jyut: remapAakJyutping(ch, jyut) });
     rowsByChar.set(ch, bucket);
   }
   const out: Record<string, string> = {};

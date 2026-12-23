@@ -9,6 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from app.lexicon.aak_readings import remap_aak_jyutping
 from app.lexicon.static_index import LexiconEntry
 from app.utils.han import contains_han
 from app.utils.jyutping_codec import get_0243_code
@@ -104,11 +105,19 @@ def load_rime_char_csv(path: Path | str | None = None) -> int:
             if not jyutping:
                 continue
             rank_val = PRON_RANK_SORT.get(pron_rank, UNKNOWN_PRON_RANK_SORT)
-            rank_map[(char, jyutping)] = rank_val
-            code = get_0243_code(jyutping) or ""
+            rank_map[(char, jyutping)] = min(rank_map.get((char, jyutping), rank_val), rank_val)
+            remapped = remap_aak_jyutping(char, jyutping)
+            if remapped != jyutping:
+                rank_map[(char, remapped)] = min(rank_map.get((char, remapped), rank_val), rank_val)
+            code = get_0243_code(remapped) or ""
             if not code:
                 continue
-            rows_by_char.setdefault(char, []).append((rank_val, pron_rank, jyutping, code))
+            remapped_rank = rank_map[(char, remapped)]
+            remapped_label = next(
+                (label for label, value in PRON_RANK_SORT.items() if value == remapped_rank),
+                pron_rank,
+            )
+            rows_by_char.setdefault(char, []).append((remapped_rank, remapped_label, remapped, code))
 
     for char, ranked_rows in rows_by_char.items():
         preset = [r for r in ranked_rows if r[1] == DEFAULT_PRON_RANK]
