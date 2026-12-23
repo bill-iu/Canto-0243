@@ -22,7 +22,7 @@ Current version: **v1.1.2**
 <!-- /version:en -->
 
 <!-- words-count:en -->
-Current word entries: **264,637** (`lyrics.db` · `words` table)
+Current word entries: **264,331** (`lyrics.db` · `words` table)
 <!-- /words-count:en -->
 
 **v1.1.2 vocabulary, readings, and familiarity update (2026-11-08, same-version refresh)**

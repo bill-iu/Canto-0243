@@ -22,7 +22,7 @@
 <!-- /version:zh-Hans -->
 
 <!-- words-count:zh-Hans -->
-目前总词条列数：**264,637**（`lyrics.db` · `words` 表）
+目前总词条列数：**264,331**（`lyrics.db` · `words` 表）
 <!-- /words-count:zh-Hans -->
 
 **v1.1.2 补词、读音与常用度更新（2026-11-08，覆盖更新）**
