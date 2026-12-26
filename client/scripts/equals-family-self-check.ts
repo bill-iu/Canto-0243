@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { applyRuntimeDbPatches } from '../src/db/db-patch.ts';
 import { injectDatabaseForTests, resetDatabase } from '../src/db/init.ts';
+import { loadRankingData } from '../src/db/ranking-loader.node.ts';
 import { openSqlJsDatabase } from '../src/db/sqljs-backend.ts';
 import { normalizeAndParse } from '../src/db/query-engine.ts';
 import { buildMatchSpecForParsed } from '../src/db/position-match/match-spec-registry.ts';
@@ -19,6 +20,7 @@ import {
 import { getEqualsSpan } from '../src/db/position-match/spec.ts';
 import { queryFirst } from '../src/db/database-backend.ts';
 import { searchPage } from '../src/db/query.ts';
+import { rhymeFinalsFromJyutping } from '../src/db/jyutping-codec.ts';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const dbPath = path.join(repoRoot, 'lyrics.db');
@@ -26,6 +28,7 @@ if (!fs.existsSync(dbPath)) {
   throw new Error(`equals-family-self-check: missing ${dbPath}`);
 }
 
+loadRankingData(repoRoot);
 resetDatabase();
 const db = await openSqlJsDatabase(new Uint8Array(fs.readFileSync(dbPath)));
 injectDatabaseForTests(db);
@@ -87,6 +90,23 @@ if (nHk < 1) {
   throw new Error(`equals-family-self-check: 香港= empty`);
 }
 console.log(`ok 香港= n=${nHk}`);
+
+// 信 首列 san1 係棄用；4信=／4信=4 要用權威 seon3（eon），唔好跟 an
+for (const q of ['4信=', '4信=4'] as const) {
+  const page = await searchPage({ query: q, mode: '0243', limit: 20, offset: 0 });
+  if (!page.items.length) {
+    throw new Error(`equals-family-self-check: ${q} empty`);
+  }
+  for (const row of page.items) {
+    const finals = rhymeFinalsFromJyutping(String(row.jyutping ?? ''));
+    // 4信= 單字尾韻；4信=4 係第 1 字同「信」同韻
+    const rhymeFinal = q === '4信=4' ? (finals[0] ?? '') : (finals[finals.length - 1] ?? '');
+    if (rhymeFinal !== 'eon') {
+      throw new Error(`equals-family-self-check: ${q} expected eon, got ${row.word} ${row.jyutping}`);
+    }
+  }
+  console.log(`ok ${q} eon n=${page.total}`);
+}
 
 injectDatabaseForTests(null);
 await db.close();
