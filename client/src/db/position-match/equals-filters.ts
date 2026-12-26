@@ -2,7 +2,7 @@
  * Equals span execution — port of position_match/filters.query_words_by_equals_spec (MF-5 F4)
  */
 import { getCodeVariants } from '../code-variants.ts';
-import { queryFirst, queryRows } from '../database-backend.ts';
+import { queryRows } from '../database-backend.ts';
 import { rhymeFinalsFromJyutping, splitJyutping } from '../jyutping-codec.ts';
 import { compactSpanLikePatterns, encodePhonemeList } from '../phoneme-codec.ts';
 import type { Database } from '../sqljs.ts';
@@ -41,11 +41,13 @@ function getRhymeFinals(row: WordRow): string[] {
 }
 
 async function equalsAuthoritativeRow(db: Database, literal: string): Promise<WordRow | null> {
-  return await queryFirst(
+  // ponytail: 唔好 LIMIT 1；信 首列係棄用 san1，權威列係 seon3
+  const rows = await queryRows(
     db,
-    'SELECT char, jyutping, code, initials, finals, length FROM words WHERE char = ? LIMIT 1',
+    'SELECT char, jyutping, code, initials, finals, length FROM words WHERE char = ?',
     [literal],
-  ) as WordRow | null;
+  );
+  return preferredPronunciationRow(rows);
 }
 
 function preferredPronunciationRow(rows: WordRow[]): WordRow | null {
