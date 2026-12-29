@@ -2,18 +2,19 @@
  * executeMatchSpec — port of position_match/engine.py (MF-4)
  */
 import type { Database } from '../sqljs.ts';
-import { compareSearchResults, literalPriorityCompare } from '../ranking.ts';
+import { cachedSearchComparator, compareSearchResults, literalPriorityCompare } from '../ranking.ts';
 import type { RhymeProfile } from '../rhyme-match-profile.ts';
 import { throwIfSearchCancelled, yieldToMainThread, type ShouldCancel } from '../search-cancel.ts';
 import { applyMatchSpec } from './filters.ts';
-import { getCandidatesForLength, getLengthMaskCandidates } from './sources.ts';
+import { compoundSearchSpecFromMatchSpec, getCandidatesForLength, getLengthMaskCandidates } from './sources.ts';
+import { searchCompoundTiers } from '../compound.ts';
 import { getPhonemeAnchorCandidates } from './phoneme-index.ts';
 import {
   buildRequiredCodes,
   matchesCodePositions,
 } from './filters/f1-slot-code.ts';
 import { canonicalizeLegacyMatchSpec, type CanonicalMatchSpec } from './canonical.ts';
-import { exactFinalRankKey, exactFinalSlotOptions } from './rhyme-exact-rank.ts';
+import { isExactFinalHit, exactFinalSlotOptions } from './rhyme-exact-rank.ts';
 import type { MatchSpec } from './spec.ts';
 import { getWordCode, type WordRow } from './word-row.ts';
 
@@ -143,9 +144,10 @@ export function narrowingCodeFromSpec(spec: CanonicalMatchSpec, ctxCode?: string
     return spec.mask;
   }
   const digits: Array<string | null> = Array.from({ length: spec.width }, () => null);
-  if (spec.mask && spec.mask.length === spec.width) {
+  const mask = [...spec.mask];
+  if (mask.length === spec.width) {
     for (let i = 0; i < spec.width; i++) {
-      const ch = spec.mask[i]!;
+      const ch = mask[i]!;
       if (/\d/.test(ch)) {
         digits[i] = ch;
       }
@@ -176,6 +178,7 @@ export type ExecuteMatchSpecContext = {
 export async function filterMatchSpecRows(
   input: CanonicalMatchSpec | MatchSpec,
   ctx: Pick<ExecuteMatchSpecContext, 'db' | 'mode' | 'code' | 'shouldCancel' | 'rhymeProfile'>,
+  exactRows?: Set<WordRow>,
 ): Promise<WordRow[]> {
   const spec = 'candidate_scope' in input ? input : canonicalizeLegacyMatchSpec(input);
   if (!spec || spec.width === 0) {
@@ -183,7 +186,7 @@ export async function filterMatchSpecRows(
   }
   throwIfSearchCancelled(ctx.shouldCancel);
   if (spec.equals_span || spec.compound) {
-    return applyMatchSpec(spec, [], ctx.db, ctx.mode, ctx.shouldCancel, { rhymeProfile: ctx.rhymeProfile });
+    return applyMatchSpec(spec, [], ctx.db, ctx.mode, ctx.shouldCancel, { rhymeProfile: ctx.rhymeProfile, exactRows });
   }
   const hasPositionFilters =
     Boolean(spec.mask) ||
@@ -308,41 +311,49 @@ async function executeCanonicalPage(
       total: sorted.length,
     };
   }
-  const filtered = await filterMatchSpecRows(spec, ctx);
-  throwIfSearchCancelled(ctx.shouldCancel);
-  const exactSlots =
-    (ctx.rhymeProfile ?? 'exact') !== 'exact' ? await exactFinalSlotOptions(spec, ctx.db) : [];
-  const withExact = (cmp: (a: WordRow, b: WordRow) => number) =>
-    exactSlots.length
-      ? (a: WordRow, b: WordRow) => {
-          const ra = exactFinalRankKey(a, exactSlots, ctx.rhymeProfile);
-          const rb = exactFinalRankKey(b, exactSlots, ctx.rhymeProfile);
-          return ra - rb || cmp(a, b);
-        }
-      : cmp;
-  let sorted: WordRow[];
-  const literalPositions = [...spec.mask]
-    .map((char, pos) => (/[\p{Script=Han}]/u.test(char) ? [pos, char] as [number, string] : null))
-    .filter((item): item is [number, string] => item != null);
-  if (spec.ranking === 'literal_priority' && literalPositions.length) {
-    sorted = await cooperativeSort(
-      filtered,
-      withExact((a, b) => literalPriorityCompare(a, b, literalPositions)),
-      ctx.shouldCancel,
-      shouldYield,
-    );
-  } else {
-    sorted = await cooperativeSort(
-      filtered,
-      withExact(compareSearchResults),
-      ctx.shouldCancel,
-      shouldYield,
-    );
-  }
+  const exactRows = new Set<WordRow>();
+  const filtered = await filterMatchSpecRows(spec, ctx, exactRows);
+  const sorted = await sortMatchedRows(spec, filtered, ctx, exactRows);
   return {
     rows: sorted.slice(ctx.offset, ctx.offset + ctx.limit),
     total: sorted.length,
   };
+}
+
+export async function sortMatchedRows(
+  spec: CanonicalMatchSpec,
+  filtered: WordRow[],
+  ctx: Pick<ExecuteMatchSpecContext, 'db' | 'shouldCancel' | 'rhymeProfile'>,
+  exactRows: Set<WordRow>,
+): Promise<WordRow[]> {
+  const shouldYield = spec.candidate_scope === 'complete';
+  throwIfSearchCancelled(ctx.shouldCancel);
+  if ((ctx.rhymeProfile ?? 'exact') !== 'exact' && !spec.equals_span) {
+    const slots = await exactFinalSlotOptions(spec, ctx.db);
+    if (slots.length) {
+      for (const row of filtered) {
+        if (isExactFinalHit(row, slots)) exactRows.add(row);
+      }
+    }
+  }
+  const compound = compoundSearchSpecFromMatchSpec(spec);
+  let compare = compareSearchResults;
+  const literalPositions = [...spec.mask]
+    .map((char, pos) => (/[\p{Script=Han}]/u.test(char) ? [pos, char] as [number, string] : null))
+    .filter((item): item is [number, string] => item != null);
+  if (spec.ranking === 'literal_priority' && literalPositions.length) {
+    compare = (a, b) => literalPriorityCompare(a, b, literalPositions);
+  } else if (compound) {
+    const tiers = await searchCompoundTiers(ctx.db, compound);
+    compare = (a, b) => (tiers.get(String(a.char)) ?? 99) - (tiers.get(String(b.char)) ?? 99)
+      || compareSearchResults(a, b);
+  } else if (shouldYield && !spec.slots.length && !spec.equals_span && filtered.length >= 2048) {
+    compare = cachedSearchComparator();
+  }
+  const ranked = exactRows.size
+    ? (a: WordRow, b: WordRow) => Number(exactRows.has(b)) - Number(exactRows.has(a)) || compare(a, b)
+    : compare;
+  return cooperativeSort(filtered, ranked, ctx.shouldCancel, shouldYield);
 }
 
 /** Legacy compatibility seam: normalize once, then execute the canonical value. */

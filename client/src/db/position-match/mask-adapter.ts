@@ -3,15 +3,17 @@ import { isWildcardChar } from './mask-grammar.ts';
 import type { CanonicalMatchSpec } from './canonical.ts';
 
 export function matchesMaskLiteralChars(wordChar: string, mask: string): boolean {
-  if (wordChar.length !== mask.length) {
+  const chars = [...wordChar];
+  const slots = [...mask];
+  if (chars.length !== slots.length) {
     return false;
   }
-  for (let idx = 0; idx < mask.length; idx++) {
-    const ch = mask[idx]!;
+  for (let idx = 0; idx < slots.length; idx++) {
+    const ch = slots[idx]!;
     if (isWildcardChar(ch) || /\d/.test(ch)) {
       continue;
     }
-    if (wordChar[idx] !== ch) {
+    if (chars[idx] !== ch) {
       return false;
     }
   }
@@ -39,7 +41,7 @@ export function maskFixedLiteralPrefix(mask: string): string {
 
 export function requiredCodesFromSpec(spec: CanonicalMatchSpec): Array<string | null> {
   const codes: Array<string | null> = Array(spec.width).fill(null);
-  const mask = spec.mask ?? '';
+  const mask = [...spec.mask];
   if (mask.length === spec.width) {
     for (let idx = 0; idx < mask.length; idx++) {
       if (/\d/.test(mask[idx]!)) {

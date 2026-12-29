@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable, Optional
 
 from app.domain.lexicon.ranking import search_result_sort_key
+from app.domain.lexicon.rhyme_profile_context import get_rhyme_profile
 from app.services.position_match.filters import apply_match_spec
 from app.services.position_match.canonical import CanonicalMatchSpec, canonicalize_legacy_match_spec
 from app.services.position_match.mask_adapter import dense_code_from_spec
@@ -86,8 +87,9 @@ def run_position_query_tracked(
     from app.services.word_serializer import deduplicate_words, serialize_word
 
     from_cache = False
+    exact_ids: set[int] = set()
     if getattr(spec, "equals_span", None):
-        filtered = apply_match_spec(spec, [], db, mode)
+        filtered = apply_match_spec(spec, [], db, mode, exact_ids=exact_ids)
     elif pre_candidates is not None:
         filtered = _DEFAULT_ENGINE.match(spec, None, db, mode, pre_candidates=pre_candidates)
     elif source is not None:
@@ -99,7 +101,20 @@ def run_position_query_tracked(
         filtered = _DEFAULT_ENGINE.match(spec, None, db, mode)
 
     key = sort_key or search_result_sort_key
-    filtered.sort(key=key)
+    if get_rhyme_profile() != "exact" and not spec.equals_span:
+        from app.domain.lexicon.reference_reading import anchor_phoneme_options
+        from app.domain.lexicon.word_row import get_rhyme_finals
+
+        anchors = [
+            (slot.pos, anchor_phoneme_options(slot.value, "final", db, allow_inject=False))
+            for slot in spec.slots if slot.kind == "final_anchor" and slot.value
+        ]
+        if anchors:
+            for word in filtered:
+                finals = get_rhyme_finals(word)
+                if all(pos < len(finals) and finals[pos] in options for pos, options in anchors):
+                    exact_ids.add(id(word))
+    filtered.sort(key=(lambda word: (id(word) not in exact_ids, key(word))) if exact_ids else key)
     # E3: dedupe once then window only (serialize_page would re-dedupe the full list)
     unique = deduplicate_words(filtered)
     page = unique[offset : offset + limit]
@@ -186,7 +201,7 @@ def _execute_canonical_match_spec(
         )
         for s in spec.slots
     )
-    if not spec.equals_span and source is None and not has_phoneme_anchors:
+    if source is None and (spec.compound or (not spec.equals_span and not has_phoneme_anchors)):
         return MaskFamilySearchResult(items=[])
 
     items, from_cache, total = run_position_query_tracked(

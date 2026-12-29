@@ -129,7 +129,7 @@ function curatedBoost(char: string): number {
 }
 
 function getLiteralExactCount(row: WordRow, positions: Array<[number, string]>): number {
-  const text = String(row.char ?? '');
+  const text = [...String(row.char ?? '')];
   return positions.reduce((count, [pos, ch]) =>
     count + (pos < text.length && text[pos] === ch ? 1 : 0), 0);
 }
@@ -179,8 +179,26 @@ function compareRankPart(a: number | string, b: number | string): number {
 }
 
 export function compareSearchResults(a: WordRow, b: WordRow): number {
-  const ka = searchResultSortKey(a);
-  const kb = searchResultSortKey(b);
+  return compareSearchKeys(searchResultSortKey(a), searchResultSortKey(b));
+}
+
+type SearchKey = ReturnType<typeof searchResultSortKey>;
+
+/** Per-sort only. Rows and their ranking inputs must not survive a snapshot rebuild. */
+export function cachedSearchComparator() {
+  const keys = new Map<WordRow, SearchKey>();
+  function key(row: WordRow) {
+    let value = keys.get(row);
+    if (!value) {
+      value = searchResultSortKey(row);
+      keys.set(row, value);
+    }
+    return value;
+  }
+  return (a: WordRow, b: WordRow) => compareSearchKeys(key(a), key(b));
+}
+
+function compareSearchKeys(ka: SearchKey, kb: SearchKey): number {
   for (let i = 0; i < ka.length; i++) {
     const av = ka[i]!;
     const bv = kb[i]!;

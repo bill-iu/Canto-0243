@@ -67,6 +67,7 @@ step(
     path.join(clientRoot, 'scripts/build-ranking-index.ts'),
     path.join(clientRoot, 'src/db/ranking-loader.node.ts'),
     path.join(clientRoot, 'src/db/thesaurus-loader.node.ts'),
+    path.join(clientRoot, 'src/db/_generated/thesaurus-literals.json'),
     path.join(clientRoot, 'src/db/rime-index-loader.node.ts'),
   ]),
   [

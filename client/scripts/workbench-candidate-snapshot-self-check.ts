@@ -1,7 +1,11 @@
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { compareSearchResults } from '../src/db/ranking.ts';
+import { finalizeCanonicalMatchSpec } from '../src/db/position-match/canonical.ts';
+import { sortMatchedRows } from '../src/db/position-match/engine.ts';
 import { runStatement } from '../src/db/database-backend.ts';
 import { createSqlJsBackend } from '../src/db/sqljs-backend.ts';
 import { initSqlJs } from '../src/db/sqljs.ts';
@@ -12,6 +16,18 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 const SQL = await initSqlJs();
 const native = new SQL.Database(fs.readFileSync(path.join(repoRoot, 'tests/fixtures/lyrics.db')));
 const db = createSqlJsBackend(native);
+// Span multiple sort chunks, including a short final chunk and equal ranking keys.
+const pool = Array.from({ length: 5001 }, (_, i) => ({
+  char: String.fromCodePoint(0x4e00 + ((i * 131) % 2500)) + (i % 2 ? '𡁻' : '天'),
+  jyutping: i % 2 ? 'hoi1 ziu6' : 'hoi1 tin1', code: '33', i,
+}));
+const spec = finalizeCanonicalMatchSpec({ width: 2, mask: '??', slots: [], candidate_scope: 'complete' });
+let checks = 0;
+await assert.rejects(sortMatchedRows(spec, pool, {
+  db, shouldCancel: () => ++checks === 3,
+}, new Set()), { name: 'SearchCancelledError' });
+assert.deepEqual(await sortMatchedRows(spec, pool, { db }, new Set()), [...pool].sort(compareSearchResults));
+
 const plan: ReplacementPlanV1 = {
   version: 1,
   selectionVersion: 1,

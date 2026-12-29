@@ -19,9 +19,6 @@ export async function exactFinalSlotOptions(
     const options = await anchorPhonemeOptions(db, String(slot.value), 'final');
     out.push({ pos: slot.pos, options });
   }
-  if (spec.equals_span && (spec.equals_span.dimension === 'final' || spec.equals_span.dimension === 'rhyme')) {
-    // equals span: exact = each ref final equals word final; handled via ref_jyutping or literal options later
-  }
   return out;
 }
 

@@ -68,7 +68,9 @@ def matches_equals_phoneme_span(
     return True
 
 
-def query_words_by_equals_spec(spec: MatchSpec, db: Any, mode: str = "m1") -> list[Any]:
+def query_words_by_equals_spec(
+    spec: MatchSpec, db: Any, mode: str = "m1", *, exact_ids: set[int] | None = None,
+) -> list[Any]:
     """等號／碼夾等號查詢：候選解析 + span 比對（ADR-0004 收斂至 filters）。"""
     from app.domain.lexicon.reference_reading import (
         equals_authoritative_row,
@@ -158,38 +160,26 @@ def query_words_by_equals_spec(spec: MatchSpec, db: Any, mode: str = "m1") -> li
                                 get_word_sort_code(w) or "", required, mode,
                             )
                         ]
-                    return [
-                        w
-                        for w in pool
-                        if matches_equals_phoneme_span(
-                            w,
-                            target_parts,
-                            span.start_pos,
-                            phoneme_anchor_only=span.phoneme_anchor_only,
-                            ref_literal=span.ref_literal,
-                            dimension=span.dimension,
-                        )
-                    ]
-                cached = (
-                    None
-                    if spec.candidate_scope == "complete"
-                    else equals_length_bucket_candidates(
-                        spec.width, full_code or None, mode,
+                else:
+                    cached = (
+                        None if spec.candidate_scope == "complete"
+                        else equals_length_bucket_candidates(spec.width, full_code or None, mode)
                     )
-                )
-                pool = cached if cached is not None else query.all()
-                return [
-                    w
-                    for w in pool
-                    if matches_equals_phoneme_span(
-                        w,
-                        target_parts,
-                        span.start_pos,
-                        phoneme_anchor_only=span.phoneme_anchor_only,
-                        ref_literal=span.ref_literal,
-                        dimension=span.dimension,
-                    )
-                ]
+                    pool = cached if cached is not None else query.all()
+                # A whole-word reference supplies sounds, not a required literal substring.
+                matches = []
+                for word in pool:
+                    finals = get_rhyme_finals(word)
+                    if finals == target_parts:
+                        if exact_ids is not None:
+                            exact_ids.add(id(word))
+                    elif len(finals) != len(target_parts) or not all(
+                        finals_compatible(ref, part, profile)
+                        for ref, part in zip(target_parts, finals)
+                    ):
+                        continue
+                    matches.append(word)
+                return matches
         return equals_whole_word_matches(
             spec,
             db,

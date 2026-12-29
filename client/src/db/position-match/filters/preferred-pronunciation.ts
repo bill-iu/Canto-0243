@@ -24,7 +24,8 @@ export function preferredPronunciationRows(rows: WordRow[]): WordRow[] {
     word,
   }));
   const best = Math.min(...ranked.map((r) => r.rank));
-  return ranked.filter((r) => r.rank === best).map((r) => r.word);
+  // F1 takes the first passing row, independent of index iteration order.
+  return ranked.filter((r) => r.rank === best).map((r) => r.word).sort(compareAuthoritativeReadings);
 }
 
 /** Best-rank ∩ code hit → one display row (pron → essay → !aa → jyut). */

@@ -3,10 +3,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import normalizedLiterals from './_generated/thesaurus-literals.json' with { type: 'json' };
 
 import { initStaticSynIndex, initStaticAntIndex, initStaticCilinSynIndex } from './thesaurus.ts';
-
-const CJK_RE = /[\u4e00-\u9fff]/;
 
 function cleanTerm(text: string): string {
   return text
@@ -16,11 +15,13 @@ function cleanTerm(text: string): string {
 }
 
 function normalizeLiteral(text: string): string | null {
-  const t = cleanTerm(text).replace(/覈/g, '核');
-  if (!t || t.length > 12 || !CJK_RE.test(t) || /[0-9A-Za-z_]/.test(t)) {
-    return null;
+  const t = cleanTerm(text);
+  // Generated from the same three sources and normalization policy as Desktop.
+  if (Object.hasOwn(normalizedLiterals, t)) {
+    return (normalizedLiterals as Record<string, string | null>)[t] ?? null;
   }
-  return t;
+  const count = t.match(/\p{Script=Han}/gu)?.length ?? 0;
+  return count && count <= 12 && !/[0-9A-Za-z_]/.test(t) ? t : null;
 }
 
 function literalTokens(parts: string[]): string[] {

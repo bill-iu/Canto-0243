@@ -8,8 +8,8 @@ import { compactSpanLikePatterns, encodePhonemeList } from '../phoneme-codec.ts'
 import type { Database } from '../sqljs.ts';
 import { expandFinalOptions, finalsCompatible } from '../rhyme-match-profile.ts';
 import type { RhymeProfile } from '../rhyme-match-profile.ts';
-import { pronRankSortValueForWord } from '../ranking.ts';
-import { anchorPhonemeOptions } from './filters.ts';
+import { pickAuthoritativeAmong } from './filters/preferred-pronunciation.ts';
+import { anchorPhonemeOptions } from './filters/f2-phoneme-anchor.ts';
 import {
   buildRequiredCodes,
   denseCodeFromRequired,
@@ -47,19 +47,7 @@ async function equalsAuthoritativeRow(db: Database, literal: string): Promise<Wo
     'SELECT char, jyutping, code, initials, finals, length FROM words WHERE char = ?',
     [literal],
   );
-  return preferredPronunciationRow(rows);
-}
-
-function preferredPronunciationRow(rows: WordRow[]): WordRow | null {
-  if (!rows.length) {
-    return null;
-  }
-  const ranked = rows.map((word) => ({
-    rank: pronRankSortValueForWord(getWordText(word), String(word.jyutping ?? '')),
-    word,
-  }));
-  const best = Math.min(...ranked.map((r) => r.rank));
-  return ranked.find((r) => r.rank === best)?.word ?? rows[0]!;
+  return pickAuthoritativeAmong(rows);
 }
 
 async function equalsAuthoritativeRowForCode(
@@ -75,7 +63,7 @@ async function equalsAuthoritativeRowForCode(
     [literal],
   );
   const matching = rows.filter((row) => matchesCodePositions(getWordCode(row), required, mode));
-  return preferredPronunciationRow(matching);
+  return pickAuthoritativeAmong(matching);
 }
 
 async function inferRefPhonemeParts(
@@ -83,6 +71,7 @@ async function inferRefPhonemeParts(
   literal: string,
   dimension: EqualsDimension,
 ): Promise<string[] | null> {
+  if ([...literal].length !== 1) return null;
   const rows = await queryRows(
     db,
     'SELECT char, initials, finals, jyutping FROM words WHERE char LIKE ? LIMIT 200',
@@ -90,8 +79,7 @@ async function inferRefPhonemeParts(
   );
   const isFinal = dimension === 'final' || dimension === 'rhyme';
   for (const row of rows) {
-    const text = getWordText(row);
-    const idx = text.indexOf(literal);
+    const idx = [...getWordText(row)].indexOf(literal);
     if (idx < 0) {
       continue;
     }
@@ -99,9 +87,7 @@ async function inferRefPhonemeParts(
     if (!parts.length || idx >= parts.length) {
       continue;
     }
-    if (literal.length === 1) {
-      return [parts[idx]!];
-    }
+    return [parts[idx]!];
   }
   return null;
 }
@@ -117,6 +103,10 @@ async function equalsRefPhonemeParts(
     const parts = isFinal ? getRhymeFinals(row) : getWordParts(row, 'initials');
     return parts.length ? parts : null;
   }
+  if ([...literal].length === 1 && (dimension === 'final' || dimension === 'rhyme')) {
+    const options = await anchorPhonemeOptions(db, literal, 'final');
+    if (options.size === 1) return [...options];
+  }
   return inferRefPhonemeParts(db, literal, dimension);
 }
 
@@ -126,7 +116,7 @@ async function refPhonemePartsPerChar(
   literal: string,
   dimension: EqualsDimension,
 ): Promise<string[] | null> {
-  if (literal.length < 2) {
+  if ([...literal].length < 2) {
     return null;
   }
   const isFinal = dimension === 'final' || dimension === 'rhyme';
@@ -179,7 +169,7 @@ async function suffixAlignedRefPhonemeParts(
   literal: string,
   dimension: EqualsDimension,
 ): Promise<string[] | null> {
-  const refLen = literal.length;
+  const refLen = [...literal].length;
   if (refLen < 2) {
     return equalsRefPhonemeParts(db, literal, dimension);
   }
@@ -194,13 +184,13 @@ async function suffixAlignedRefPhonemeParts(
       suffixRows.push(row);
     }
   }
-  const longer = suffixRows.filter((r) => getWordText(r).length > refLen);
-  const exact = suffixRows.filter((r) => getWordText(r).length === refLen);
+  const longer = suffixRows.filter((r) => [...getWordText(r)].length > refLen);
+  const exact = suffixRows.filter((r) => [...getWordText(r)].length === refLen);
   const pool = longer.length ? longer : exact;
   if (!pool.length) {
     return equalsRefPhonemeParts(db, literal, dimension);
   }
-  const row = preferredPronunciationRow(pool);
+  const row = pickAuthoritativeAmong(pool);
   return row ? phonemePartsSuffix(row, dimension, refLen) : equalsRefPhonemeParts(db, literal, dimension);
 }
 
@@ -211,10 +201,10 @@ async function buildFinalOptionsAtPositions(
   width: number,
 ): Promise<Array<Set<string> | null>> {
   const target: Array<Set<string> | null> = Array.from({ length: width }, () => null);
-  for (let i = 0; i < refChars.length; i++) {
+  for (const [i, ref] of [...refChars].entries()) {
     const pos = startPos + i;
     if (pos >= 0 && pos < width) {
-      const opts = await anchorPhonemeOptions(db, refChars[i]!, 'final');
+      const opts = await anchorPhonemeOptions(db, ref, 'final');
       if (opts.size) {
         target[pos] = opts;
       }
@@ -232,15 +222,16 @@ function matchesHybridRefChars(
   profile: RhymeProfile,
 ): boolean {
   const width = targetFinalOptions.length;
-  if (wordChar.length !== width || wordFinals.length !== width) {
+  const chars = [...wordChar];
+  if (chars.length !== width || wordFinals.length !== width) {
     return false;
   }
-  for (let i = 0; i < refChars.length; i++) {
+  for (const [i, ref] of [...refChars].entries()) {
     const pos = startPos + i;
     if (pos < 0 || pos >= width) {
       return false;
     }
-    if (wordChar[pos] === refChars[i]) {
+    if (chars[pos] === ref) {
       continue;
     }
     const options = targetFinalOptions[pos];
@@ -357,6 +348,7 @@ export async function queryWordsByEqualsSpec(
   db: Database,
   mode = 'm1',
   profile: RhymeProfile = 'exact',
+  exactRows?: Set<WordRow>,
 ): Promise<WordRow[]> {
   const spec = 'candidate_scope' in input ? input : canonicalizeLegacyMatchSpec(input);
   const span = spec.equals_span;
@@ -375,7 +367,7 @@ export async function queryWordsByEqualsSpec(
   if (span.ref_jyutping) {
     const [initials] = splitJyutping(span.ref_jyutping);
     targetParts = isFinal ? rhymeFinalsFromJyutping(span.ref_jyutping) : initials;
-    if (targetParts.length !== span.ref_literal.length) return [];
+    if (targetParts.length !== [...span.ref_literal].length) return [];
   } else if (prefixWildcard) {
     targetParts = await resolveEqualsTargetParts(db, span.ref_literal, span.dimension, 'prefix');
     if (!targetParts) {
@@ -428,14 +420,17 @@ export async function queryWordsByEqualsSpec(
         const required = requiredCodesFromDigitString(fullCode);
         rows = rows.filter((word) => matchesCodePositions(getWordCode(word), required, searchMode));
       }
-      return rows.filter((word) =>
-        matchesEqualsPhonemeSpan(word, targetParts!, span.start_pos, {
-          phoneme_anchor_only: span.phoneme_anchor_only,
-          ref_literal: span.ref_literal,
-          dimension: span.dimension,
-          rhymeProfile: profile,
-        }),
-      );
+      // Whole-word references supply finals, never a required literal substring.
+      const targetKey = targetParts.join('\0');
+      return rows.filter((word) => {
+        const finals = getRhymeFinals(word);
+        if (finals.join('\0') === targetKey) {
+          exactRows?.add(word);
+          return true;
+        }
+        return finals.length === targetParts.length &&
+          targetParts.every((ref, i) => finalsCompatible(ref, finals[i]!, profile));
+      });
     }
     return equalsWholeWordMatches(spec, db, searchMode, target, targetParts, isFinal);
   }

@@ -78,7 +78,7 @@ async function buildIndex(db: Database, generation: number): Promise<void> {
     if (!char) continue;
     let length = Number(row.length ?? 0);
     if (!(length > 0)) {
-      length = char.length;
+      length = [...char].length;
     }
     if (!(length > 0)) continue;
 

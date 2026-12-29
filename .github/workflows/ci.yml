@@ -21,6 +21,7 @@ jobs:
           cache-dependency-path: requirements.txt
       - run: pip install -r requirements.txt jsonschema
       - run: cp data/rime/fixtures/char_sample.csv data/rime/char.csv
+      - run: python scripts/codegen_thesaurus_literals.py --check
       - run: python -m unittest tests.smoke.test_canonical_match_spec tests.test_rhyme_match_profile tests.test_phoneme_codec tests.test_workbench_contract -q
         env:
           PYTHONUTF8: "1"
@@ -93,3 +94,4 @@ jobs:
         working-directory: client
       - run: npm run self-check:ci
         working-directory: client
+      - run: python scripts/pwa_golden_parity.py --gate all
