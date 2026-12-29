@@ -17,14 +17,12 @@ export interface UseQueryWorkspaceDetailOptions {
   activeTab: QueryTab | null;
   isReady: boolean;
   adapter?: QueryWorkspaceDetailAdapter;
-  waitForPickMerge?: (signal: AbortSignal) => Promise<void>;
 }
 
 export function useQueryWorkspaceDetail({
   activeTab,
   isReady,
   adapter: providedAdapter,
-  waitForPickMerge,
 }: UseQueryWorkspaceDetailOptions) {
   const adapter = useMemo(
     () => providedAdapter ?? createProductionQueryWorkspaceDetailAdapter(),
@@ -35,17 +33,11 @@ export function useQueryWorkspaceDetail({
   const [relationsLoading, setRelationsLoading] = useState(false);
   const [literal, setLiteral] = useState<string | null>(null);
   const [preferredJyutping, setPreferredJyutping] = useState<string | null>(null);
-  const generationRef = useRef(0);
-  const abortRef = useRef<AbortController | null>(null);
-  const pendingRef = useRef<{ literal: string; seed: EntryDetailModel | null } | null>(null);
-  const lastPickReadingsRef = useRef<EntryPickPayload['readings']>(undefined);
+  const [pending, setPending] = useState<{ literal: string; seed: EntryDetailModel | null } | null>(null);
   const detailByTabRef = useRef(new Map<number, DetailSnapshot>());
 
   const close = useCallback(() => {
-    generationRef.current += 1;
-    abortRef.current?.abort();
-    abortRef.current = null;
-    pendingRef.current = null;
+    setPending(null);
     setOpen(false);
     setLiteral(null);
     setModel(null);
@@ -66,60 +58,20 @@ export function useQueryWorkspaceDetail({
     detailByTabRef.current.delete(tabId);
   }, []);
 
-  const schedule = useCallback(
-    (nextLiteral: string, seed: EntryDetailModel | null, generation: number) => {
-      const run = () => {
-        void (async () => {
-          const controller = abortRef.current;
-          if (!controller || generation !== generationRef.current || !isReady) return;
-          try {
-            const full = await adapter.load(nextLiteral, seed, {
-              signal: controller.signal,
-              waitForPickMerge: waitForPickMerge
-                ? () => waitForPickMerge(controller.signal)
-                : undefined,
-              onStage: (stage) => {
-                if (generation !== generationRef.current) return;
-                if (stage.kind === 'core') setModel(stage.model);
-                else setRelationsLoading(true);
-              },
-            });
-            if (generation !== generationRef.current || controller.signal.aborted) return;
-            setModel(full);
-            setRelationsLoading(false);
-          } catch (error) {
-            if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) return;
-            if (generation === generationRef.current) setRelationsLoading(false);
-          }
-        })();
-      };
-      if (!seed) queueMicrotask(run);
-      else if (typeof requestIdleCallback !== 'undefined') requestIdleCallback(run, { timeout: 800 });
-      else setTimeout(run, 32);
-    },
-    [adapter, isReady, waitForPickMerge],
-  );
-
   const openLiteral = useCallback(
     (nextLiteral: string, jyutping?: string | null, readings?: EntryPickPayload['readings']) => {
       const text = nextLiteral.trim();
       if (!text) return;
-      const generation = ++generationRef.current;
-      abortRef.current?.abort();
-      abortRef.current = new AbortController();
-      lastPickReadingsRef.current = readings;
       const cached = adapter.instantFromPick(text, []);
       const instant = cached ?? adapter.instantFromPick(text, readings);
-      pendingRef.current = !cached && !isReady ? { literal: text, seed: instant } : null;
+      setPending(cached ? null : { literal: text, seed: instant });
       setOpen(true);
       setLiteral(text);
       setPreferredJyutping(jyutping ?? null);
       setModel(instant);
       setRelationsLoading(false);
-      if (cached || !isReady) return;
-      schedule(text, instant, generation);
     },
-    [adapter, isReady, schedule],
+    [adapter],
   );
 
   const openFromPick = useCallback(
@@ -141,11 +93,37 @@ export function useQueryWorkspaceDetail({
   }, [activeTab?.id, activeTab?.view, close, openLiteral]);
 
   useEffect(() => {
-    const pending = pendingRef.current;
-    if (!isReady || !open || !pending || pending.literal !== literal) return;
-    pendingRef.current = null;
-    schedule(pending.literal, pending.seed, generationRef.current);
-  }, [isReady, literal, open, schedule]);
+    if (!isReady || !pending) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const load = async () => {
+      try {
+        const full = await adapter.load(pending.literal, pending.seed, {
+          signal,
+          onStage: (stage) => {
+            if (signal.aborted) return;
+            if (stage.kind === 'core') setModel(stage.model);
+            else setRelationsLoading(true);
+          },
+        });
+        if (!signal.aborted && full) setModel(full);
+      } catch {
+        // Keep the preview if enrichment fails.
+      } finally {
+        if (!signal.aborted) setRelationsLoading(false);
+      }
+    };
+    // Let the browser paint the picked row before starting local DB work.
+    let timer: number | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(load, 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [adapter, isReady, pending]);
 
   return {
     open,

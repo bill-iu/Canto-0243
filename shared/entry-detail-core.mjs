@@ -1,5 +1,3 @@
-/** @typedef {'open_search' | 'open_only' | 'close' | 'noop'} ClickAction */
-
 import { decodePhonemeField } from './phoneme-codec.mjs';
 
 /** @typedef {Object} RawResultRow
@@ -75,16 +73,6 @@ export function mergeResultsByLiteral(rows) {
     readingCount: item.readings.length,
     readings: item.readings,
   }));
-}
-
-/** @param {{ panelOpen: boolean, activeLiteral: string | null, targetLiteral: string, fromRelationChip?: boolean }} input */
-export function resolveListClickAction(input) {
-  const literal = String(input.targetLiteral ?? '').trim();
-  if (!literal) return 'noop';
-  if (input.fromRelationChip) return 'open_search';
-  if (!input.panelOpen) return 'open_search';
-  if (input.activeLiteral === literal) return 'open_only';
-  return 'close';
 }
 
 /** @param {{ panelOpen: boolean }} _state */
@@ -262,33 +250,6 @@ export function pickPreferredReadingIndex(readings, clickedJyutping) {
   return idx >= 0 ? idx : 0;
 }
 
-/** List-click optimistic rows — collapse to anchor literal only (ADR-0030 path A). */
-export function pickReadingsToQueryRows(literal, readings) {
-  const text = String(literal ?? '').trim();
-  if (!text) return [];
-  const rows = readings?.length ? readings : [{}];
-  return rows.map((r) => ({
-    word: text,
-    char: text,
-    jyutping: r.jyutping ?? '',
-    code: r.code ?? '',
-    resultType: 'word',
-  }));
-}
-
-export function anchorOnlyQueryRow(literal) {
-  const text = String(literal ?? '').trim();
-  return text ? [{ word: text, char: text, resultType: 'word' }] : [];
-}
-
-/** Pin anchor literal; append lookup tail without reordering anchor (no flicker). */
-export function mergePickLookupResults(anchorLiteral, anchorRows, lookupRows) {
-  const anchor = String(anchorLiteral ?? '').trim();
-  const pinned = (anchorRows ?? []).filter((r) => rowLiteral(r) === anchor);
-  const tail = (lookupRows ?? []).filter((r) => rowLiteral(r) !== anchor);
-  return [...pinned, ...tail];
-}
-
 /** ponytail: runnable self-check — `node shared/entry-detail-core.mjs` */
 export function entryDetailCoreSelfCheck() {
   const rows = [
@@ -300,15 +261,6 @@ export function entryDetailCoreSelfCheck() {
   if (merged.length !== 2 || merged[0].readingCount !== 2) {
     throw new Error('mergeResultsByLiteral failed');
   }
-  if (resolveListClickAction({ panelOpen: false, activeLiteral: null, targetLiteral: '就' }) !== 'open_search') {
-    throw new Error('resolveListClickAction closed');
-  }
-  if (resolveListClickAction({ panelOpen: true, activeLiteral: '就', targetLiteral: '就' }) !== 'open_only') {
-    throw new Error('resolveListClickAction same literal');
-  }
-  if (resolveListClickAction({ panelOpen: true, activeLiteral: '就', targetLiteral: '香港' }) !== 'close') {
-    throw new Error('resolveListClickAction different literal');
-  }
   if (code0243FromJyutping('hoeng1 gong2') !== '39') {
     throw new Error('code0243FromJyutping');
   }
@@ -319,14 +271,6 @@ export function entryDetailCoreSelfCheck() {
   const zyu = buildEntryReading({ jyutping: 'zyu6', code: '2' });
   if (zyu.initials[0] !== 'z' || zyu.finals[0] !== 'yu') {
     throw new Error('buildEntryReading y-nucleus');
-  }
-  const anchor = pickReadingsToQueryRows('就', [{ jyutping: 'zau6', code: '42' }]);
-  const pickMerged = mergePickLookupResults('就', anchor, [
-    { word: '就', jyutping: 'zau6', code: '42' },
-    { word: '舊', jyutping: 'zau6', code: '42' },
-  ]);
-  if (pickMerged.length !== 2 || rowLiteral(pickMerged[0]) !== '就' || rowLiteral(pickMerged[1]) !== '舊') {
-    throw new Error('mergePickLookupResults');
   }
 }
 

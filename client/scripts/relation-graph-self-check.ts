@@ -74,6 +74,12 @@ injectDatabaseForTests(db);
 const membership = new Set(words.map(([ch]) => ch));
 const gen0 = relationGraphBuildCount();
 
+// Previewing a synonym-only entry needs no mirror expansion.
+await appendRuntimeDerivedAntPool('濾波器', [], db, membership, true, new Set(), new Set(), []);
+if (relationGraphBuildCount() !== gen0) {
+  throw new Error('relation-graph-self-check: built the graph without antonym seeds');
+}
+
 await ensureRelationGraph(db, membership);
 if (!isRelationGraphReady(db)) {
   throw new Error('relation-graph-self-check: not ready after ensure');

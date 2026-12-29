@@ -1,56 +1,4 @@
-/* Entry detail panel — shared PWA + Portable (ADR-0030) */
-
-/* ponytail: has-entry-detail is state-only; never squeeze search-view layout */
-.search-view.has-entry-detail {
-  /* full-width list; panel overlays via fixed positioning */
-}
-
-/* 面板開啟：鎖頁面捲動；hero／搜尋固定；結果區獨立捲 */
-html.has-entry-detail-open {
-  overflow: hidden;
-  height: 100%;
-}
-
-.app-shell.has-entry-detail {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
-  max-height: 100dvh;
-  overflow: hidden;
-}
-
-.app-shell.has-entry-detail .main-wrap {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.search-view.has-entry-detail {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.search-view.has-entry-detail .search-view__main {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.search-view.has-entry-detail .search-results,
-.search-view.has-entry-detail .search-results-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-}
+/* Entry detail panel — shared PWA + Portable (ADR-0048) */
 
 /* ponytail: bounded results column — wheel scrolls list, not whole page */
 body.query-tabs-app {
@@ -72,6 +20,8 @@ body.query-tabs-app {
 }
 
 .app-shell > .main-wrap {
+  /* Anchor the overlay below the header without resizing the results on open. */
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -210,13 +160,11 @@ form.search-panel {
 }
 
 @media (max-width: 760px) {
-  .search-results-scroll,
-  .search-view.has-entry-detail .search-results-scroll {
+  .search-results-scroll {
     scrollbar-width: none;
     -ms-overflow-style: none;
   }
-  .search-results-scroll::-webkit-scrollbar,
-  .search-view.has-entry-detail .search-results-scroll::-webkit-scrollbar {
+  .search-results-scroll::-webkit-scrollbar {
     display: none;
   }
 
@@ -230,8 +178,8 @@ form.search-panel {
 }
 
 .entry-detail-panel {
-  position: fixed;
-  top: var(--entry-detail-inset-top, 0px);
+  position: absolute;
+  top: 0;
   right: 0;
   bottom: 0;
   z-index: 40;
@@ -288,6 +236,7 @@ form.search-panel {
 
 .entry-detail-panel__hero {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
@@ -295,6 +244,7 @@ form.search-panel {
 }
 
 .entry-detail-panel__literal {
+  overflow-wrap: anywhere;
   font-family: var(--font-serif, 'Noto Serif TC', serif);
   font-size: clamp(2rem, 8vw, 2.75rem);
   font-weight: 700;
@@ -303,11 +253,18 @@ form.search-panel {
 }
 
 .entry-detail-panel__actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  max-width: 100%;
   gap: 6px;
 }
 
+.entry-detail-panel__icon-btn:last-child {
+  grid-column: 2 / span 2;
+}
+
 .entry-detail-panel__icon-btn {
+  grid-column: span 2;
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink-soft);

@@ -25,7 +25,6 @@ import {
 } from './state.ts';
 import { buildPresentationCheckpoint } from './presentation.ts';
 import { useQueryWorkspaceDetail } from './useQueryWorkspaceDetail.ts';
-import { mergePickLookupResults } from '../../../shared/entry-detail-core.mjs';
 import { mergeShuffledResults, shuffleResults } from '../shuffle-results.ts';
 
 const SEARCH_LOADING_LABEL_DELAY_MS = 150;
@@ -119,8 +118,6 @@ export function useQueryWorkspace({
   const loadMoreAbortRef = useRef<AbortController | null>(null);
   const commitKeyRef = useRef<string | null>(null);
   const presentationKeyRef = useRef('');
-  const pickAnchorRef = useRef<string | null>(null);
-  const pickAnchorRowsRef = useRef<QueryResult[]>([]);
   activeRequestIdRef.current = state.activeRequestId;
 
   const adapter = useMemo<QueryWorkspaceQueryAdapter>(
@@ -409,36 +406,12 @@ export function useQueryWorkspace({
   }, [clearPresentationShuffle, state.activeFrame?.query, state.draftQuery, state.mode, state.pzmode]);
 
   useEffect(() => {
-    const anchor = pickAnchorRef.current;
-    if (anchor && state.draftQuery.trim() === anchor && !presentationShuffled) {
-      if (!isLoading) {
-        presentResults(
-          mergePickLookupResults(anchor, pickAnchorRowsRef.current, state.results) as QueryResult[],
-        );
-        pickAnchorRef.current = null;
-        pickAnchorRowsRef.current = [];
-      }
-      return;
-    }
     if (!presentationShuffled) {
       presentResults(state.results);
       return;
     }
     presentResults(mergeShuffledResults(presentationResultsRef.current, state.results));
-  }, [isLoading, presentResults, presentationShuffled, state.draftQuery, state.results]);
-
-  const showPickAnchor = useCallback((literal: string, rows: readonly QueryResult[]) => {
-    pickAnchorRef.current = literal;
-    pickAnchorRowsRef.current = [...rows];
-    presentResults(rows);
-    hydrateSearch(literal);
-  }, [hydrateSearch, presentResults]);
-
-  const waitForPickMerge = useCallback(async (signal: AbortSignal) => {
-    while (pickAnchorRef.current && !signal.aborted) {
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    }
-  }, []);
+  }, [presentResults, presentationShuffled, state.results]);
 
   const shuffle = useCallback(() => {
     presentShuffledResults(shuffleResults([...state.results]));
@@ -447,7 +420,6 @@ export function useQueryWorkspace({
   const detail = useQueryWorkspaceDetail({
     activeTab: activeTab?.view === 'search' ? activeTab : null,
     isReady,
-    waitForPickMerge,
   });
 
   const controls = {
@@ -478,8 +450,6 @@ export function useQueryWorkspace({
   const resultsActions = {
     loadMore,
     setFilter,
-    showPickAnchor,
-    waitForPickMerge,
     shuffle,
   };
   const detailModel = {

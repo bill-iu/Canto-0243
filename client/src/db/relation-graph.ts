@@ -2,7 +2,7 @@
  * PWA process-level relation graph (syn adjacency) — ADR-0050 § 關係圖快取.
  * Lazy build on first derived_ant / mirror use; invalidate when lexicon DB identity changes.
  */
-import { queryRows } from './database-backend.ts';
+import { yieldToMainThread } from './search-cancel.ts';
 import type { Database } from './sqljs.ts';
 import { getStaticSynonyms } from './thesaurus.ts';
 
@@ -62,26 +62,29 @@ async function buildGraph(
   includeStatic: boolean,
   generation: number,
 ): Promise<void> {
-  const rows = await queryRows(
-    db,
-    `
+  // Stream edges in slices so a cold graph build never monopolizes panel input.
+  const adj = new Map<string, Set<string>>();
+  const batchSize = 2048;
+  let count = 0;
+  const stmt = await db.prepare(`
     SELECT w1.char AS a, w2.char AS b
     FROM words w1
     JOIN word_relations wr ON wr.word_id = w1.id
     JOIN words w2 ON w2.id = wr.related_id
     WHERE wr.relation_type = 'syn' AND w1.char != w2.char
-  `,
-    [],
-  );
-  if (generation !== buildGeneration) {
-    return;
-  }
-
-  const adj = new Map<string, Set<string>>();
-  for (const row of rows) {
-    const a = String(row.a ?? '');
-    const b = String(row.b ?? '');
-    addEdge(adj, a, b);
+  `);
+  try {
+    await stmt.bind([]);
+    while (await stmt.step()) {
+      const row = await stmt.getAsObject();
+      addEdge(adj, String(row.a ?? ''), String(row.b ?? ''));
+      if (++count % batchSize === 0) {
+        await yieldToMainThread();
+        if (generation !== buildGeneration) return;
+      }
+    }
+  } finally {
+    await stmt.free();
   }
 
   if (includeStatic && membership?.size) {
@@ -91,6 +94,10 @@ async function buildGraph(
           continue;
         }
         addEdge(adj, ch, syn);
+      }
+      if (++count % batchSize === 0) {
+        await yieldToMainThread();
+        if (generation !== buildGeneration) return;
       }
     }
   }
