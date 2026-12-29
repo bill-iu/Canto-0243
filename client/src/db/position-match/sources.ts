@@ -176,16 +176,6 @@ export class LengthCodeCandidateSource implements CandidateSource {
   }
 }
 
-/** Port of sources._compound_rhyme_char */
-export function compoundRhymeChar(spec: CanonicalMatchSpec): string | undefined {
-  for (const slot of spec.slots ?? []) {
-    if (slot.kind === 'final_anchor' && slot.value) {
-      return String(slot.value);
-    }
-  }
-  return undefined;
-}
-
 export function compoundSearchSpecFromMatchSpec(spec: CanonicalMatchSpec): CompoundSearchSpec | null {
   if (!spec.compound) {
     return null;
@@ -194,7 +184,7 @@ export function compoundSearchSpecFromMatchSpec(spec: CanonicalMatchSpec): Compo
     compound_kind: spec.compound.kind,
     width: spec.width,
     code_prefix: codeDigitStringFromSpec(spec) ?? undefined,
-    rhyme_char: compoundRhymeChar(spec),
+    // The canonical F2 filter applies the anchor with the active rhyme profile.
     connective: spec.compound.connective ?? undefined,
   };
 }

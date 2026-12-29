@@ -4,8 +4,8 @@
 Runs parity cases against both engines and reports mismatches.
 
 Suites:
-  - journey (18): GOLDEN_QUERY_JOURNEYS — D-G1 gate (default exit code)
-  - match_spec (15): MATCH_SPEC_REPRESENTATIVE_CASES — M2 baseline (informational)
+  - journey: GOLDEN_QUERY_JOURNEYS — D-G1 gate (default exit code)
+  - match_spec: canonical queries and ordered rhyme profile cases
 
 Usage (repo root):
   python scripts/pwa_golden_parity.py
@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,9 +32,12 @@ if str(REPO_ROOT) not in sys.path:
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from sqlalchemy.pool import NullPool
+
 from app.database import Base
+from app.domain.lexicon.phoneme_codec import encode_phoneme_list
 from app.models.word import Word
-from app.services.query_dispatch import QueryEngine, SearchContext
+from app.services.query_dispatch import SearchContext, execute_search
 from app.services.query_parse import normalize_and_parse
 from tests.smoke.golden_queries import (
     ALL_PARITY_CASES,
@@ -41,7 +45,7 @@ from tests.smoke.golden_queries import (
     PARITY_MATCH_SPEC_CASES,
     ParityCase,
 )
-from tests.smoke.helpers import FIXTURE_DB, fixture_sessionmaker, seed_happy_sad
+from tests.smoke.helpers import FIXTURE_DB, seed_happy_sad
 
 GateMode = Literal["journeys", "all"]
 SuiteFilter = Literal["all", "journey", "match_spec"]
@@ -71,7 +75,7 @@ def _extract_chars(items: list) -> list[str]:
 
 
 def _seed_memory_db(seed: str, dest: Path) -> None:
-    engine = create_engine(f"sqlite:///{dest.as_posix()}")
+    engine = create_engine(f"sqlite:///{dest.as_posix()}", poolclass=NullPool)
     Base.metadata.create_all(bind=engine)
     Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     with Session() as db:
@@ -97,6 +101,19 @@ def _seed_memory_db(seed: str, dest: Path) -> None:
                 ]
             )
             db.commit()
+        elif seed == "rhyme":
+            for char, syllable, code, initial, final in (
+                ("海海", "hoi2", "99", "h", "oi"),
+                ("開開", "hoi1", "33", "h", "oi"),
+                ("灰灰", "fui1", "33", "f", "ui"),
+                ("天天", "tin1", "33", "t", "in"),
+            ):
+                db.add(Word(
+                    char=char, code=code, jyutping=f"{syllable} {syllable}",
+                    finals=encode_phoneme_list([final] * 2, "final"),
+                    initials=encode_phoneme_list([initial] * 2, "initial"), length=2,
+                ))
+            db.commit()
         elif seed == "relation_syn":
             seed_happy_sad(db)
         else:
@@ -104,13 +121,8 @@ def _seed_memory_db(seed: str, dest: Path) -> None:
 
 
 def _python_side(case_id: int, case: ParityCase, db_path: Path) -> dict:
-    if case.db == "fixture":
-        Session = fixture_sessionmaker()
-    else:
-        engine = create_engine(f"sqlite:///{db_path.as_posix()}")
-        Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
-
-    engine = QueryEngine()
+    engine = create_engine(f"sqlite:///{db_path.as_posix()}", poolclass=NullPool)
+    Session = sessionmaker(bind=engine, autoflush=False)
     with Session() as db:
         parsed = normalize_and_parse(case.query)
         ctx = SearchContext(
@@ -118,11 +130,12 @@ def _python_side(case_id: int, case: ParityCase, db_path: Path) -> dict:
             code=None,
             char=None,
             mode=case.mode,
+            rhyme_profile=case.rhyme_profile,
             limit=10,
             offset=0,
             db=db,
         )
-        result = engine.execute(ctx)
+        result = execute_search(ctx)
 
     return {
         "id": case_id,
@@ -132,27 +145,14 @@ def _python_side(case_id: int, case: ParityCase, db_path: Path) -> dict:
     }
 
 
-def _esbuild_cmd() -> list[str]:
-    esbuild_js = REPO_ROOT / "client" / "node_modules" / "esbuild" / "bin" / "esbuild"
-    if not esbuild_js.is_file():
-        raise RuntimeError("missing esbuild — run: cd client && npm install")
-    return [os.environ.get("NODE", "node"), str(esbuild_js)]
-
-
-def _typescript_side(db_path: Path, batch: list[tuple[int, ParityCase]]) -> dict[int, dict]:
-    bundle_dir = REPO_ROOT / "client" / ".tmp"
-    bundle_dir.mkdir(parents=True, exist_ok=True)
-    bundle_path = bundle_dir / "golden-parity.mjs"
-
+def _bundle_runner(bundle_path: Path) -> None:
+    # esbuild/bin/esbuild may be a native binary or a JS shim depending on the OS.
     build = subprocess.run(
         [
-            *_esbuild_cmd(),
-            "scripts/golden-parity-run.ts",
-            "--bundle",
-            "--platform=node",
-            "--format=esm",
-            "--packages=external",
-            f"--outfile={bundle_path}",
+            os.environ.get("NODE", "node"), "-e",
+            "require('esbuild').buildSync({entryPoints:['scripts/golden-parity-run.ts'],"
+            "bundle:true,platform:'node',format:'esm',packages:'external',outfile:process.argv[1]})",
+            str(bundle_path),
         ],
         cwd=REPO_ROOT / "client",
         capture_output=True,
@@ -163,9 +163,13 @@ def _typescript_side(db_path: Path, batch: list[tuple[int, ParityCase]]) -> dict
     if build.returncode != 0:
         raise RuntimeError(f"esbuild failed\n{build.stderr}")
 
+
+def _typescript_side(
+    bundle_path: Path, db_path: Path, batch: list[tuple[int, ParityCase]],
+) -> dict[int, dict]:
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
         json.dump(
-            [{"id": i, "query": c.query, "mode": c.mode} for i, c in batch],
+            [{"id": i, "query": c.query, "mode": c.mode, "rhyme_profile": c.rhyme_profile} for i, c in batch],
             f,
             ensure_ascii=False,
         )
@@ -243,42 +247,40 @@ def _run_cases(cases: tuple[ParityCase, ...]) -> list[dict]:
         groups.setdefault(key, []).append((i, case))
 
     report: list[dict] = []
-    temp_dbs: list[Path] = []
-
-    try:
+    # Python can admit missing reference characters. Never write to the tracked fixture.
+    tmp_root = REPO_ROOT / "client" / ".tmp"
+    tmp_root.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="canto-parity-", dir=tmp_root) as tmp:
+        bundle_path = Path(tmp) / "golden-parity.mjs"
+        _bundle_runner(bundle_path)
         for (db_kind, seed), batch in groups.items():
+            db_path = Path(tmp) / f"{db_kind}-{seed}.db"
             if db_kind == "fixture":
-                db_path = FIXTURE_DB
+                shutil.copyfile(FIXTURE_DB, db_path)
             else:
-                fd, tmp = tempfile.mkstemp(suffix=".db")
-                os.close(fd)
-                db_path = Path(tmp)
-                temp_dbs.append(db_path)
                 _seed_memory_db(seed, db_path)
 
-            ts_by_id = _typescript_side(db_path, batch)
+            ts_by_id = _typescript_side(bundle_path, db_path, batch)
 
             for case_id, case in batch:
                 py = _python_side(case_id, case, db_path)
                 ts = ts_by_id.get(case_id, {"error": "missing ts row"})
                 compared = _compare(py, ts, ordered=case.ordered)
+                if case.expected and tuple(py["chars"]) != case.expected:
+                    compared["issues"].append("expected")
+                    compared["match"] = False
                 report.append(
                     {
                         "id": case_id,
                         "suite": case.suite,
                         "query": case.query,
                         "mode": case.mode,
+                        "rhyme_profile": case.rhyme_profile,
                         "db": case.db,
                         "ordered": case.ordered,
                         **compared,
                     }
                 )
-    finally:
-        for p in temp_dbs:
-            try:
-                p.unlink(missing_ok=True)
-            except OSError:
-                pass  # ponytail: Windows may keep sqlite handle briefly
 
     report.sort(key=lambda r: (r["suite"], r["id"]))
     return report
@@ -308,7 +310,7 @@ def _print_human(report: list[dict], *, gate: GateMode) -> None:
 def _print_row(r: dict) -> None:
     mark = "OK" if r["match"] else "FAIL"
     ordered = " ordered" if r.get("ordered") else ""
-    print(f"[{mark}] {r['query']!r} mode={r['mode']} db={r['db']}{ordered}")
+    print(f"[{mark}] {r['query']!r} mode={r['mode']} rhyme={r['rhyme_profile']} db={r['db']}{ordered}")
     if not r["match"]:
         print(f"       issues: {', '.join(r['issues'])}")
         print(f"       py kind={r['python']['kind']} chars={r['python']['chars'][:8]}")

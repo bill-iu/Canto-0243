@@ -10,6 +10,7 @@ import {
 } from './compound-connect.ts';
 import { matchesCodePositions, requiredCodesFromDigitString } from './position-match/filters/f1-slot-code.ts';
 import { compareSearchResults } from './ranking.ts';
+import { getRhymeFinals } from './position-match/word-row.ts';
 import { getStaticSynonyms } from './thesaurus.ts';
 
 export type CompoundKind = 'syn' | 'ant' | 'doubled_syllable';
@@ -250,19 +251,6 @@ export function rowHasUniformSyllableLetters(jyutping: string, width: number): b
   }
   const letters = parts.map((p) => syllableLetters(p));
   return Boolean(letters[0]) && letters.every((x) => x === letters[0]);
-}
-
-function getRhymeFinals(word: WordRow): string[] {
-  const raw = word.finals;
-  if (typeof raw === 'string' && raw.startsWith('[')) {
-    try {
-      return JSON.parse(raw) as string[];
-    } catch {
-      /* ponytail: fall through */
-    }
-  }
-  const jyut = String(word.jyutping ?? '').split(/\s+/);
-  return jyut.map((s) => syllableLetters(s));
 }
 
 async function narrowByRhymeChar(

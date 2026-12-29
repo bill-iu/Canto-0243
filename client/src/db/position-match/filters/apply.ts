@@ -39,7 +39,7 @@ export async function filterCandidatesByMatchSpec(
     const rows: WordRow[] = [];
     for (let index = 0; index < candidates.length; index += 1) {
       const row = candidates[index]!;
-      if (getWordText(row).length === spec.width && Boolean(getWordCode(row))) rows.push(row);
+      if ([...getWordText(row)].length === spec.width && getWordCode(row) && (row.jyutping || row.finals)) rows.push(row);
       if (index > 0 && index % 2048 === 0) {
         throwIfSearchCancelled(shouldCancel);
         await yieldToMainThread();
@@ -93,14 +93,20 @@ export async function applyMatchSpec(
   db: Database,
   mode = 'm1',
   shouldCancel?: ShouldCancel,
-  options: { phonemeIndexPrefiltered?: boolean; rhymeProfile?: RhymeProfile } = {},
+  options: { phonemeIndexPrefiltered?: boolean; rhymeProfile?: RhymeProfile; exactRows?: Set<WordRow> } = {},
 ): Promise<WordRow[]> {
   const spec = 'candidate_scope' in input ? input : canonicalizeLegacyMatchSpec(input);
   throwIfSearchCancelled(shouldCancel);
   if (spec.equals_span) {
-    let rows = await queryWordsByEqualsSpec(spec, db, mode, options.rhymeProfile);
+    const exact = options.exactRows ?? new Set<WordRow>();
+    let rows = await queryWordsByEqualsSpec(spec, db, mode, options.rhymeProfile, exact);
     if (hasCodeDigitConstraints(spec)) {
-      rows = await filterWordsByCodeAndMask(rows, spec, mode, db, shouldCancel, false, options.rhymeProfile);
+      const filter = (pool: WordRow[]) =>
+        filterWordsByCodeAndMask(pool, spec, mode, db, shouldCancel, false, options.rhymeProfile);
+      // A more common loose reading must not displace an exact reading of the same word.
+      rows = exact.size
+        ? [...await filter([...exact]), ...await filter(rows.filter(row => !exact.has(row)))]
+        : await filter(rows);
     }
     return rows;
   }

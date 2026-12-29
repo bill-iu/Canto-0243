@@ -1,13 +1,13 @@
 /** Mask-family MatchSpec execution — mirror of _mask_family_search_result. */
 import { normalizeRhymeProfile } from '../rhyme-match-profile.ts';
 import type { Database } from '../sqljs.ts';
-import { sortWordRows } from '../ranking.ts';
-import { executeCanonicalMatchSpecPage, filterMatchSpecRows } from '../position-match/engine.ts';
+import { deduplicateWordRows } from './lookup-layout.ts';
+import { executeCanonicalMatchSpecPage, filterMatchSpecRows, sortMatchedRows } from '../position-match/engine.ts';
 import { compileParsedQuery } from '../position-match/compiler.ts';
-import type { ParsedQuery, QueryMode, QueryResult, SearchResult } from '../query-types.ts';
+import type { ParsedQuery, QueryMode, SearchResult } from '../query-types.ts';
 import type { WordRow } from '../position-match/word-row.ts';
 import { codePrefixedWholeWordEqualsEmptyHint } from './equals-empty-hint.ts';
-import { rowToResult, sortMaskFamilyRows } from './result-map.ts';
+import { rowToResult } from './result-map.ts';
 
 function normalizeSearchMode(mode: QueryMode): 'm1' | 'm2' | 'm3' {
   if (mode === 'm2' || mode === '02493') return 'm2';
@@ -49,25 +49,12 @@ export async function executeMaskFamilySearchResult(
   const searchMode = normalizeSearchMode(mode);
   const dbCtx = { db, mode: searchMode, code: code ?? null, shouldCancel, rhymeProfile };
 
-  const allRows = await filterMatchSpecRows(canonical, dbCtx);
-  const ranked = await sortMaskFamilyRows(canonical, allRows, db, mode);
-  const ordered =
-    canonical.ranking === 'literal_priority' || canonical.compound ? ranked : sortWordRows(ranked);
-
-  const total = (() => {
-    const seen = new Set<string>();
-    for (const row of ordered) {
-      const c = String((row as WordRow).char ?? (row as { word?: string }).word ?? '');
-      if (c) seen.add(c);
-    }
-    return seen.size;
-  })();
-  const items = ordered.slice(offset, offset + limit).map((row) => {
-    if ((row as unknown as QueryResult).word != null && (row as unknown as WordRow).char == null) {
-      return row as unknown as QueryResult;
-    }
-    return rowToResult(row as WordRow);
-  });
+  const exactRows = new Set<WordRow>();
+  const allRows = await filterMatchSpecRows(canonical, dbCtx, exactRows);
+  const ranked = await sortMatchedRows(canonical, allRows, dbCtx, exactRows);
+  const ordered = deduplicateWordRows(ranked);
+  const total = ordered.length;
+  const items = ordered.slice(offset, offset + limit).map(rowToResult);
 
   let hint: string | undefined;
   if (!items.length && canonical.equals_span) {

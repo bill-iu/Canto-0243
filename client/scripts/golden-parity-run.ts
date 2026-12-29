@@ -7,16 +7,15 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { loadRankingData } from '../src/db/ranking-loader.node.ts';
 import { loadStaticRelationData } from '../src/db/thesaurus-loader.node.ts';
 import { loadRhymeLetterData } from '../src/db/rime-index-loader.node.ts';
 import { initCompoundLists, parseCompoundList } from '../src/db/compound.ts';
 
-type ParityCase = { id: number; query: string; mode: string };
+type ParityCase = { id: number; query: string; mode: string; rhyme_profile: string };
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const repoRoot = path.resolve('..'); // pwa_golden_parity.py runs from client/
 loadRankingData(repoRoot);
 loadStaticRelationData(repoRoot);
 loadRhymeLetterData(repoRoot);
@@ -62,6 +61,7 @@ for (const c of cases) {
     const parsed = normalizeAndParse(c.query);
     const result = await queryEngine.execute({
       q: c.query,
+      rhyme_profile: c.rhyme_profile,
       mode: c.mode as 'm1' | 'm2' | 'syn',
       limit: 10,
       offset: 0,

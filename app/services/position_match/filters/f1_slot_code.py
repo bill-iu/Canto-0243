@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from app.domain.lexicon.ranking import authoritative_reading_sort_key
 from app.lexicon.rime_char_index import pron_rank_sort_value_for_word
 from app.services.position_match.filters.f2_phoneme_anchor import matches_phoneme_at_position
 from app.services.position_match.filters.f3_letters import slot_constraint_matches
@@ -32,7 +33,11 @@ def preferred_pronunciation_rows(rows: list) -> list:
         for word in rows
     ]
     best = min(rank for rank, _ in ranked)
-    return [word for rank, word in ranked if rank == best]
+    preferred = [word for rank, word in ranked if rank == best]
+    # The first passing row must not depend on SQL vs index iteration order.
+    if len(preferred) > 1:
+        preferred.sort(key=authoritative_reading_sort_key)
+    return preferred
 
 
 def pick_authoritative_among(rows: list):

@@ -39,6 +39,24 @@ class RhymeMatchProfileTests(unittest.TestCase):
         self.assertTrue(finals_compatible("aap", "op", "coda"))
         self.assertFalse(finals_compatible("ip", "it", "coda"))
 
+    def test_partial_span_keeps_literal_constraint(self) -> None:
+        from app.domain.lexicon.rhyme_profile_context import rhyme_profile_scope
+        from app.services.position_match.filters.f4_equals import matches_equals_phoneme_span
+
+        word = {"char": "開灰", "jyutping": "hoi1 fui1"}
+        with rhyme_profile_scope("tong"):
+            for phoneme_only in (True, False):
+                self.assertEqual(matches_equals_phoneme_span(
+                    word, ["oi"], 1, dimension="final", ref_literal="海",
+                    phoneme_anchor_only=phoneme_only,
+                ), phoneme_only)
+
+    def test_tied_code_readings_ignore_source_order(self) -> None:
+        from app.services.position_match.filters.f1_slot_code import preferred_pronunciation_rows
+
+        rows = [{"char": "搵", "jyutping": jp} for jp in ("wan3", "man5")]
+        self.assertEqual(preferred_pronunciation_rows(rows), preferred_pronunciation_rows(rows[::-1]))
+
     def test_unknown_falls_back(self) -> None:
         self.assertEqual(expand_one_final("xyz", "tong"), {"xyz"})
 

@@ -70,14 +70,14 @@ export async function wordPassesPositionFilters(
   profile: RhymeProfile = 'exact',
 ): Promise<boolean> {
   const wordChar = getWordText(word);
-  if (wordChar.length !== spec.width) {
+  if ([...wordChar].length !== spec.width) {
     return false;
   }
   const mask = spec.mask ?? '';
   if (mask && !matchesMaskLiteralChars(wordChar, mask)) {
     return false;
   }
-  if (literalChar != null && wordChar[wordChar.length - 1] !== literalChar) {
+  if (literalChar != null && !wordChar.endsWith(literalChar)) {
     return false;
   }
   const code = getWordCode(word);
@@ -131,7 +131,7 @@ export async function wordPassesPositionFilters(
 export function buildRequiredCodes(spec: CanonicalMatchSpec): Array<string | null> {
   /** PR-A: mask digit + code_digit slots only — never code_prefix blob. */
   const required: Array<string | null> = Array(spec.width).fill(null);
-  const mask = spec.mask ?? '';
+  const mask = [...spec.mask];
   for (let i = 0; i < mask.length && i < spec.width; i++) {
     if (/\d/.test(mask[i]!)) {
       required[i] = mask[i]!;

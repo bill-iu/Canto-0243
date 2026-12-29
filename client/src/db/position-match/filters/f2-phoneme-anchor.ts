@@ -4,6 +4,8 @@ import type { Database } from '../../sqljs.ts';
 import { expandFinalOptions } from '../../rhyme-match-profile.ts';
 import type { RhymeProfile } from '../../rhyme-match-profile.ts';
 import { eligibleForAnchorPhonemeUnion } from '../../ranking.ts';
+import { defaultSyllableLettersForAnchorChar } from '../../rime-index.ts';
+import { rhymeFinalsFromJyutping } from '../../jyutping-codec.ts';
 import { getCandidatesWithLiteralAt } from '../sources.ts';
 import type { CanonicalMatchSpec } from '../canonical.ts';
 import { getRhymeFinals, getWordParts, getWordText, type WordRow } from '../word-row.ts';
@@ -30,6 +32,13 @@ export async function anchorPhonemeOptions(
     'SELECT char, initials, finals, jyutping FROM words WHERE char = ? LIMIT 50',
     [char],
   );
+  // A partial lexicon may have no headword. Never restore a rejected reading.
+  if (!rows.length && dimension === 'final') {
+    const fallback = defaultSyllableLettersForAnchorChar(char);
+    if (fallback) {
+      for (const part of rhymeFinalsFromJyutping(fallback)) options.add(part);
+    }
+  }
   for (const row of rows) {
     const jyut = String(row.jyutping ?? '').trim();
     if (jyut && !eligibleForAnchorPhonemeUnion(char, jyut)) {
@@ -119,7 +128,7 @@ export function wordPassesPartialRhymeMaskSpec(
   slotOptions: Map<string, Set<string>>,
   profile: RhymeProfile = 'exact',
 ): boolean {
-  const text = getWordText(word);
+  const text = [...getWordText(word)];
   if (text.length !== spec.width) {
     return false;
   }
@@ -145,7 +154,7 @@ export function wordPassesPartialInitialMaskSpec(
   word: WordRow,
   slotOptions: Map<string, Set<string>>,
 ): boolean {
-  const text = getWordText(word);
+  const text = [...getWordText(word)];
   if (text.length !== spec.width) {
     return false;
   }
@@ -153,7 +162,7 @@ export function wordPassesPartialInitialMaskSpec(
   if (!initials.length) {
     return false;
   }
-  const mask = spec.mask ?? '';
+  const mask = [...spec.mask];
   for (let pos = 0; pos < mask.length; pos++) {
     const ch = mask[pos]!;
     if (ch !== '?' && text[pos] !== ch) {

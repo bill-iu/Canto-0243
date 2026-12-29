@@ -25,6 +25,8 @@ class ParityCase:
     seed: str = ""
     ordered: bool = False
     suite: str = "journey"  # journey | match_spec
+    rhyme_profile: str = "exact"
+    expected: tuple[str, ...] = ()
 
 
 # enforce_bench critical + registry representatives; deduped ~19 (1 lyrics-gated)
@@ -157,7 +159,19 @@ def parity_cases_from_match_spec() -> tuple[ParityCase, ...]:
 
 
 PARITY_JOURNEY_CASES: tuple[ParityCase, ...] = parity_cases_from_journeys()
-PARITY_MATCH_SPEC_CASES: tuple[ParityCase, ...] = parity_cases_from_match_spec()
+PARITY_MATCH_SPEC_CASES: tuple[ParityCase, ...] = parity_cases_from_match_spec() + tuple(
+    ParityCase(
+        query=query, mode=mode, db="memory", seed="rhyme", ordered=True, suite="match_spec",
+        rhyme_profile=profile,
+        expected=prefix + (("灰灰",) if profile in ("tong", "coda") else ()),
+    )
+    for profile in ("exact", "tong", "nucleus", "coda")
+    for query, mode, prefix in (
+        ("海海=", "m1", ("海海", "開開")),
+        ("33海海=", "m1", ("海海", "開開")),  # m1 groups 3 and 9.
+        ("33海海=", "m2", ("開開",)),
+    )
+)
 ALL_PARITY_CASES: tuple[ParityCase, ...] = PARITY_JOURNEY_CASES + PARITY_MATCH_SPEC_CASES
 
 

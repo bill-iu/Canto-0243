@@ -103,6 +103,8 @@ def apply_match_spec(
     candidates: list,
     db: Any,
     mode: str = "m1",
+    *,
+    exact_ids: set[int] | None = None,
 ) -> list[Any]:
     """MatchSpec 單一過濾管線（equals／slot；ADR-0004 #6）。"""
     from app.services.position_match.canonical import (
@@ -116,19 +118,21 @@ def apply_match_spec(
         else canonicalize_legacy_match_spec(spec)
     )
     if spec.equals_span:
-        candidates = query_words_by_equals_spec(spec, db, mode)
+        exact = exact_ids if exact_ids is not None else set()
+        candidates = query_words_by_equals_spec(spec, db, mode, exact_ids=exact)
         if has_code_digit_constraints(spec):
-            candidates = filter_words_by_code_and_mask(
-                candidates,
-                width=spec.width,
-                code_digits="",
-                mode=mode,
-                mask=spec.mask or "",
-                db=db,
-                literal_char=None,
-                slots=spec.slots,
-                required_codes=required_codes_from_spec(spec),
-            )
+            def filter_pool(pool):
+                return filter_words_by_code_and_mask(
+                    pool, width=spec.width, code_digits="", mode=mode,
+                    mask=spec.mask or "", db=db, literal_char=None,
+                    slots=spec.slots, required_codes=required_codes_from_spec(spec),
+                )
+
+            if exact:
+                return filter_pool([w for w in candidates if id(w) in exact]) + filter_pool(
+                    [w for w in candidates if id(w) not in exact]
+                )
+            candidates = filter_pool(candidates)
         return candidates
     filtered = filter_candidates_by_match_spec(candidates, spec, mode, db)
     if spec.compound and spec.compound.kind == "doubled_syllable":
