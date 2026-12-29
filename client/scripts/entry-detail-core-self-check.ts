@@ -1,6 +1,5 @@
 import {
   mergeResultsByLiteral,
-  resolveListClickAction,
   code0243FromJyutping,
   buildEntryDetailModel,
   buildEntryDetailModelFromPick,
@@ -17,8 +16,9 @@ if (merged.length !== 2 || merged[0].readingCount !== 2) {
   throw new Error('mergeResultsByLiteral');
 }
 
-if (resolveListClickAction({ panelOpen: true, activeLiteral: '就', targetLiteral: '香港' }) !== 'close') {
-  throw new Error('resolveListClickAction');
+const previews = merged.map((row) => buildEntryDetailModelFromPick(row.literal, row.readings));
+if (previews[0]?.readings.length !== 2 || previews[1]?.literal !== '香港' || merged.length !== 2) {
+  throw new Error('previewing successive entries must preserve readings and the result list');
 }
 
 if (code0243FromJyutping('hoeng1 gong2') !== '39') {

@@ -10,10 +10,10 @@ import { getActiveDbBackendMode } from './db/init';
 import { useQueryExplain } from './hooks/useQueryExplain.tsx';
 import { useQueryWorkspace } from './query-workspace/useQueryWorkspace.ts';
 import { createCallbackNavigationAdapter } from './query-workspace/navigation-adapter.ts';
-import { useEntryDetailInset } from './hooks/useEntryDetailInset.ts';
+import { EntryDetailPanel } from './entry-detail/EntryDetailPanel.tsx';
 import { countShellRender } from './search-perf.ts';
 import { QueryWorkspaceResultsBoundary } from './query-workspace/QueryWorkspaceResultsBoundary.tsx';
-import { mergedResultCount, type EntryPickPayload } from './result-list-logic.ts';
+import { mergedResultCount } from './result-list-logic.ts';
 import { formatStandardResultCountLabel } from '../../shared/result-stats.mjs';
 import { useWorkbenchTransfer } from './workbench/useWorkbenchTransfer.ts';
 import { PutInWorkbenchModal } from './workbench/PutInWorkbenchModal.tsx';
@@ -21,11 +21,6 @@ import {
   readWorkbenchSelectionWidth,
   readWorkbenchSurfacePreview,
 } from './workbench/workbench-bridge.ts';
-import {
-  anchorOnlyQueryRow,
-  pickReadingsToQueryRows,
-  resolveListClickAction,
-} from '../../shared/entry-detail-core.mjs';
 import { synResultItemCount, synResultsStats } from './syn-result-logic.ts';
 import {
   anchorResultItemCount,
@@ -103,9 +98,6 @@ const RelationView = lazy(() =>
 );
 const CorrectionsView = lazy(() =>
   import('./views/corrections-view').then(({ CorrectionsView: View }) => ({ default: View })),
-);
-const EntryDetailPanel = lazy(() =>
-  import('./entry-detail/EntryDetailPanel').then(({ EntryDetailPanel: Panel }) => ({ default: Panel })),
 );
 
 const initialUrl =
@@ -272,7 +264,6 @@ function App() {
   } = resultsModel;
   const {
     loadMore,
-    showPickAnchor,
     shuffle: shuffleResults,
     setFilter: setWorkspaceFilter,
   } = resultsActions;
@@ -300,7 +291,6 @@ function App() {
     openLiteral: openEntryDetailLiteral,
     openFromPick: openEntryDetailFromPick,
   } = detailActions;
-  useEntryDetailInset(detailOpen);
 
   const trimmedInput = inputQuery.trim();
   const searchKey = `${searchQuery}\0${mode}\0${pzMode}`;
@@ -540,19 +530,6 @@ function App() {
     ],
   );
 
-  const beginPickSearch = useCallback(
-    (payload: EntryPickPayload) => {
-      const literal = payload.literal.trim();
-      const anchorRows = payload.readings?.length
-        ? (pickReadingsToQueryRows(literal, payload.readings) as QueryResult[])
-        : (anchorOnlyQueryRow(literal) as QueryResult[]);
-      runCommittedSearch(literal);
-      showPickAnchor(literal, anchorRows);
-      openEntryDetailFromPick(payload);
-    },
-    [openEntryDetailFromPick, runCommittedSearch, showPickAnchor],
-  );
-
   const handleRetryOfflineReady = useCallback(async () => {
     lexiconLoadStartedRef.current = false;
     await retryOfflineReady();
@@ -762,42 +739,11 @@ function App() {
     scrollRoot: infiniteScrollRoot,
   });
 
-  const handleEntryPick = useCallback(
-    (payload: EntryPickPayload) => {
-      if (mode === 'synonym') {
-        runCommittedSearch(payload.literal);
-        return;
-      }
-      const action = resolveListClickAction({
-        panelOpen: detailOpen,
-        activeLiteral: activeDetailLiteral,
-        targetLiteral: payload.literal,
-      });
-      if (action === 'close') {
-        closeEntryDetail();
-        return;
-      }
-      if (action === 'open_only') {
-        openEntryDetailLiteral(payload.literal, payload.jyutping);
-        return;
-      }
-      beginPickSearch(payload);
-    },
-    [mode, detailOpen, activeDetailLiteral, closeEntryDetail, beginPickSearch, runCommittedSearch, openEntryDetailLiteral],
-  );
-
-  const handleRelationPick = useCallback(
-    (literal: string) => {
-      beginPickSearch({ literal });
-    },
-    [beginPickSearch],
-  );
-
   const handleSearchMainClick = useCallback(
     (event: React.MouseEvent) => {
       if (!detailOpen) return;
       const target = event.target as HTMLElement;
-      if (target.closest('.entry-detail-panel') || target.closest('.result-link')) return;
+      if (target.closest('.result-link, .syn-chip')) return;
       closeEntryDetail();
     },
     [detailOpen, closeEntryDetail],
@@ -886,7 +832,7 @@ function App() {
       />
       <div
         ref={shellRef}
-        className={`app-shell${shellGated ? ' is-gated' : ' is-revealing'}${view === 'workbench' ? ' app-shell--workbench' : ''}${shouldShowInstallBanner ? ' has-install-banner' : ''}${shouldShowPortableUpdate ? ' has-portable-update-banner' : ''}${detailOpen ? ' has-entry-detail' : ''}`}
+        className={`app-shell${shellGated ? ' is-gated' : ' is-revealing'}${view === 'workbench' ? ' app-shell--workbench' : ''}${shouldShowInstallBanner ? ' has-install-banner' : ''}${shouldShowPortableUpdate ? ' has-portable-update-banner' : ''}`}
       >
         <header className="app-header">
           <h1 id="searchTitle" className="sr-only">
@@ -1116,7 +1062,6 @@ function App() {
                 <CorrectionsView lang={uiLang} prefetchChar={activeTab?.prefetchChar} />
               ) : (
                 <QueryWorkspaceResultsBoundary
-                  detailOpen={detailOpen}
                   showGuideQuick={showGuideQuick}
                   filteredResults={filteredDisplayResults}
                   displayHint={displayHint}
@@ -1141,13 +1086,27 @@ function App() {
                   scrollRootRef={setScrollRootEl}
                   sentinelRef={sentinelRef}
                   onMainClick={handleSearchMainClick}
-                  onSynPick={runCommittedSearch}
-                  onEntryPick={handleEntryPick}
+                  onEntryPick={openEntryDetailFromPick}
                   onRunExample={handleRunExample}
                   onOpenFullGuide={handleOpenGuide}
                 />
               )}
             </Suspense>
+          ) : null}
+          {view === 'search' && detailOpen && activeDetailLiteral ? (
+            <EntryDetailPanel
+              key={`${activeDetailLiteral}-${preferredJyutping ?? ''}`}
+              literal={activeDetailLiteral}
+              model={detailModel?.literal === activeDetailLiteral ? detailModel : null}
+              loading={!detailModel}
+              relationsLoading={detailRelationsLoading}
+              lang={uiLang}
+              preferredJyutping={preferredJyutping}
+              onClose={closeEntryDetail}
+              onRelationPick={openEntryDetailLiteral}
+              onSearch={runCommittedSearch}
+              onPutInWorkbench={handlePutInWorkbench}
+            />
           ) : null}
         </main>
       </div>
@@ -1166,25 +1125,6 @@ function App() {
           onDismiss={() => void dismissPortableUpdate()}
         />
       ) : null}
-      {view === 'search' && detailOpen && activeDetailLiteral
-        ? createPortal(
-            <Suspense fallback={null}>
-              <EntryDetailPanel
-                key={`${activeDetailLiteral}-${preferredJyutping ?? ''}`}
-                literal={activeDetailLiteral}
-                model={detailModel?.literal === activeDetailLiteral ? detailModel : null}
-                loading={!detailModel}
-                relationsLoading={detailRelationsLoading}
-                lang={uiLang}
-                preferredJyutping={preferredJyutping}
-                onClose={closeEntryDetail}
-                onRelationPick={handleRelationPick}
-                onPutInWorkbench={handlePutInWorkbench}
-              />
-            </Suspense>,
-            document.body,
-          )
-        : null}
       {putWorkbenchLiteral
         ? createPortal(
             <PutInWorkbenchModal

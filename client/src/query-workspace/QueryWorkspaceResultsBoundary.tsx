@@ -9,7 +9,6 @@ import { GuideQuick } from '../guide-quick';
 import { countResultsRender } from '../search-perf.ts';
 
 export interface QueryWorkspaceResultsBoundaryProps {
-  detailOpen: boolean;
   showGuideQuick: boolean;
   filteredResults: QueryResult[];
   displayHint: string | null;
@@ -34,14 +33,12 @@ export interface QueryWorkspaceResultsBoundaryProps {
   scrollRootRef: Ref<HTMLDivElement>;
   sentinelRef: Ref<HTMLDivElement>;
   onMainClick: MouseEventHandler<HTMLDivElement>;
-  onSynPick: (word: string) => void;
   onEntryPick: (payload: EntryPickPayload) => void;
   onRunExample: (query: string, mode: GuideMode) => void;
   onOpenFullGuide: () => void;
 }
 
 export function QueryWorkspaceResultsBoundary({
-  detailOpen,
   showGuideQuick,
   filteredResults,
   displayHint,
@@ -66,7 +63,6 @@ export function QueryWorkspaceResultsBoundary({
   scrollRootRef,
   sentinelRef,
   onMainClick,
-  onSynPick,
   onEntryPick,
   onRunExample,
   onOpenFullGuide,
@@ -74,7 +70,7 @@ export function QueryWorkspaceResultsBoundary({
   countResultsRender();
   return (
     <section
-      className={`search-view${detailOpen ? ' has-entry-detail' : ''}${showGuideQuick ? ' is-empty-landing' : ''}`}
+      className={`search-view${showGuideQuick ? ' is-empty-landing' : ''}`}
       aria-labelledby="searchTitle"
     >
       <div className="search-view__main" onClick={onMainClick}>
@@ -103,7 +99,7 @@ export function QueryWorkspaceResultsBoundary({
                   <SynResultList
                     results={filteredResults}
                     visibleLimit={visibleCount}
-                    onPick={onSynPick}
+                    onPick={onEntryPick}
                   />
                 ) : anchorLayout ? (
                   <AnchorResultList

@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import type { QueryResult } from './db/query';
+import type { EntryPickPayload } from './result-list-logic.ts';
 import { synResultItemCount } from './syn-result-logic.ts';
 import { countListRender } from './search-perf.ts';
 
@@ -22,7 +23,7 @@ function SynSection({
 }: {
   title: string;
   items: QueryResult[];
-  onPick: (query: string) => void;
+  onPick: (payload: EntryPickPayload) => void;
 }) {
   return (
     <section className="syn-section">
@@ -35,8 +36,7 @@ function SynSection({
               type="button"
               className="syn-chip"
               title={itemTitle(row) || undefined}
-              onClick={() => onPick(row.word)}
-              aria-label={`搜尋 ${row.word}`}
+              onClick={() => onPick({ literal: row.word, jyutping: row.jyutping, readings: [row] })}
             >
               {row.word}
             </button>
@@ -70,7 +70,7 @@ export const SynResultList = memo(function SynResultList({
 }: {
   results: QueryResult[];
   visibleLimit?: number;
-  onPick: (query: string) => void;
+  onPick: (payload: EntryPickPayload) => void;
 }) {
   countListRender();
   const syns = results.filter((r) => r.relation === 'syn');

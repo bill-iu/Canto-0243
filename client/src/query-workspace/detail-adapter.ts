@@ -15,7 +15,6 @@ export type QueryWorkspaceDetailStage =
 
 export type QueryWorkspaceDetailLoadOptions = {
   signal?: AbortSignal;
-  waitForPickMerge?: () => Promise<void>;
   onStage?: (stage: QueryWorkspaceDetailStage) => void;
 };
 
@@ -46,20 +45,16 @@ export function createProductionQueryWorkspaceDetailAdapter(): QueryWorkspaceDet
     },
 
     async load(literal, seed, options = {}) {
-      const { signal, waitForPickMerge, onStage } = options;
-      throwIfAborted(signal);
-      await waitForPickMerge?.();
+      const { signal, onStage } = options;
       throwIfAborted(signal);
 
-      const core = seed ?? (await loadEntryDetailCore(literal));
+      const fromDb = seed ? await enrichEntryDetailFromDb(seed) : await loadEntryDetailCore(literal);
       throwIfAborted(signal);
-      if (!core) return null;
-
-      const hasRelations = await hasDirectRelationSources(core.literal);
-      throwIfAborted(signal);
-      const fromDb = await enrichEntryDetailFromDb(core);
-      throwIfAborted(signal);
+      if (!fromDb) return null;
       onStage?.({ kind: 'core', model: fromDb });
+
+      const hasRelations = await hasDirectRelationSources(fromDb.literal);
+      throwIfAborted(signal);
       if (!hasRelations) return fromDb;
 
       onStage?.({ kind: 'relations-start' });
@@ -81,18 +76,14 @@ export function createMemoryQueryWorkspaceDetailAdapter(options: {
   return {
     instantFromPick: options.instant ?? (() => null),
     async load(literal, seed, loadOptions = {}) {
-      const { signal, waitForPickMerge, onStage } = loadOptions;
+      const { signal, onStage } = loadOptions;
       throwIfAborted(signal);
-      await waitForPickMerge?.();
+      const fromDb = seed ? await options.enrichDb?.(seed) ?? seed : await options.core?.(literal);
       throwIfAborted(signal);
-      const core = seed ?? (await options.core?.(literal) ?? null);
-      throwIfAborted(signal);
-      if (!core) return null;
-      const hasRelations = await options.hasRelations?.(core.literal) ?? false;
-      throwIfAborted(signal);
-      const fromDb = await options.enrichDb?.(core) ?? core;
-      throwIfAborted(signal);
+      if (!fromDb) return null;
       onStage?.({ kind: 'core', model: fromDb });
+      const hasRelations = await options.hasRelations?.(fromDb.literal) ?? false;
+      throwIfAborted(signal);
       if (!hasRelations) return fromDb;
       onStage?.({ kind: 'relations-start' });
       const full = await options.enrichRelations?.(fromDb) ?? fromDb;

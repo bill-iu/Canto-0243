@@ -177,6 +177,7 @@ export async function appendRuntimeDerivedAntPool(
   const seeds = directAntSeedsForHead(db, query, membership, includeStatic, relAntItems);
   const present = membership;
   const merged = new Map(antPool.map((item) => [item.char, item]));
+  if (!seeds.length) return [...merged.values()];
 
   for (const [, tail] of cilinDerivedAntPairs(query, seeds, present)) {
     if (!tail || headSyns.has(tail)) {

@@ -14,6 +14,7 @@ export function EntryDetailPanel({
   preferredJyutping,
   onClose,
   onRelationPick,
+  onSearch,
   onPutInWorkbench,
 }: {
   literal: string;
@@ -24,6 +25,7 @@ export function EntryDetailPanel({
   preferredJyutping?: string | null;
   onClose: () => void;
   onRelationPick: (literal: string) => void;
+  onSearch: (literal: string) => void;
   onPutInWorkbench?: (literal: string) => void;
 }) {
   countDetailRender();
@@ -75,6 +77,9 @@ export function EntryDetailPanel({
                 {tDetail('detail.putWorkbench', lang)}
               </button>
             ) : null}
+            <button type="button" className="entry-detail-panel__icon-btn" onClick={() => onSearch(literal)}>
+              {tDetail('detail.search', lang)}
+            </button>
           </div>
         </div>
 
