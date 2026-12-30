@@ -95,3 +95,7 @@ jobs:
       - run: npm run self-check:ci
         working-directory: client
       - run: python scripts/pwa_golden_parity.py --gate all
+        env:
+          # The readiness probe opens its own session before the per-batch searches.
+          DATABASE_URL: sqlite:///./tests/fixtures/lyrics.db
+          READINESS_GATE_ENFORCE: "1"
