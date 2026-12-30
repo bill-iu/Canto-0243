@@ -1,5 +1,5 @@
 /**
- * PWA query-engine runner for golden parity (stdin JSON → stdout JSON).
+ * PWA query-engine runner for golden parity (cases JSON → results JSON).
  * ponytail: probe-only; uses injectDatabaseForTests — not for production UI.
  *
  * Bundled before run (see scripts/pwa_golden_parity.py).
@@ -28,8 +28,9 @@ initCompoundLists({ syn, ant });
 
 const dbPath = process.argv[2];
 const casesPath = process.argv[3];
+const resultsPath = process.argv[4];
 if (!dbPath || !casesPath) {
-  console.error('usage: golden-parity-run.ts <db-path> <cases.json>');
+  console.error('usage: golden-parity-run.ts <db-path> <cases.json> [results.json]');
   process.exit(2);
 }
 
@@ -88,4 +89,6 @@ for (const c of cases) {
   }
 }
 
-process.stdout.write(JSON.stringify(out));
+const json = JSON.stringify(out);
+if (resultsPath) fs.writeFileSync(resultsPath, json, 'utf8');
+else process.stdout.write(json);
