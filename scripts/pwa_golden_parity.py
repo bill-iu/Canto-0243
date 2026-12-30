@@ -167,39 +167,41 @@ def _bundle_runner(bundle_path: Path) -> None:
 def _typescript_side(
     bundle_path: Path, db_path: Path, batch: list[tuple[int, ParityCase]],
 ) -> dict[int, dict]:
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
-        json.dump(
-            [{"id": i, "query": c.query, "mode": c.mode, "rhyme_profile": c.rhyme_profile} for i, c in batch],
-            f,
-            ensure_ascii=False,
-        )
-        cases_path = f.name
-
-    try:
-        proc = subprocess.run(
-            [
-                os.environ.get("NODE", "node"),
-                str(bundle_path),
-                str(db_path.resolve()),
-                cases_path,
-            ],
-            cwd=REPO_ROOT / "client",
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-        )
-    finally:
-        os.unlink(cases_path)
-
-    if proc.returncode != 0:
+    # Each batch owns a fresh DB in _run_cases' temporary directory. Keep runner
+    # diagnostics on stdout/stderr separate from the machine-readable payload.
+    cases_path = db_path.with_suffix(".cases.json")
+    results_path = db_path.with_suffix(".results.json")
+    cases = [
+        {"id": i, "query": c.query, "mode": c.mode, "rhyme_profile": c.rhyme_profile}
+        for i, c in batch
+    ]
+    cases_path.write_text(json.dumps(cases, ensure_ascii=False), encoding="utf-8")
+    proc = subprocess.run(
+        [
+            os.environ.get("NODE", "node"),
+            str(bundle_path),
+            str(db_path.resolve()),
+            str(cases_path.resolve()),
+            str(results_path.resolve()),
+        ],
+        cwd=REPO_ROOT / "client",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    if proc.returncode != 0 or not results_path.is_file():
         raise RuntimeError(
-            "TS runner failed\n"
+            f"TS runner failed to produce results for {db_path.name} (exit {proc.returncode})\n"
             f"stdout: {proc.stdout}\n"
             f"stderr: {proc.stderr}"
         )
 
-    rows = json.loads(proc.stdout or "[]")
+    if proc.stdout.strip():
+        print(f"TS runner ({db_path.name}): {proc.stdout.strip()[:500]}", file=sys.stderr)
+    rows = json.loads(results_path.read_text(encoding="utf-8"))
+    if [row["id"] for row in rows] != [i for i, _ in batch]:
+        raise RuntimeError(f"TS runner returned unexpected case IDs for {db_path.name}")
     return {row["id"]: row for row in rows}
 
 
