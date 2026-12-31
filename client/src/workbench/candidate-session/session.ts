@@ -297,6 +297,7 @@ export function samePlanIdentity(
   return (
     a.width === b.width
     && a.mode === b.mode
+    && (a.rhymeProfile ?? 'exact') === (b.rhymeProfile ?? 'exact')
     && a.semanticIntent === b.semanticIntent
     && a.semanticSeed === b.semanticSeed
     && JSON.stringify(a.slots) === JSON.stringify(b.slots)

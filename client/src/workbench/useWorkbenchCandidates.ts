@@ -55,6 +55,7 @@ export function useWorkbenchCandidates(
       selectionVersion: plan.selectionVersion,
       width: plan.width,
       mode: plan.mode,
+      rhymeProfile: plan.rhymeProfile,
       slots: plan.slots,
       semanticIntent: plan.semanticIntent,
       semanticSeed: plan.semanticSeed,
@@ -121,6 +122,8 @@ export function useWorkbenchCandidates(
 
   return {
     response: view.response,
+    current: state.raw != null && state.raw.selectionVersion === plan?.selectionVersion
+      && JSON.stringify(state.posFilter) === JSON.stringify(posFilter),
     error: view.error,
     loading: view.loading,
     loadedCount: view.filteredCount,

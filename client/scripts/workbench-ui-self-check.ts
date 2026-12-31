@@ -52,13 +52,13 @@ if (css.includes('grid-template-columns: minmax(15rem, .8fr)')) {
 for (const group of ['direct_syn', 'semantic_related', 'sound_only']) {
   if (!cards.includes(group)) throw new Error(`missing candidate group ${group}`);
 }
-if (!compare.includes('套用這個選擇') || !page.includes('coordinator.actions.applyCandidate')) {
+if (!compare.includes('copy.applyCandidate') || !page.includes('coordinator.actions.applyCandidate')) {
   throw new Error('candidate apply is not explicit');
 }
-if (!compare.includes('posDisplayChips') || !compare.includes('詞性')) {
+if (!compare.includes('posDisplayChips') || !compare.includes('copy.pos')) {
   throw new Error('compare panel must show project POS chips when present');
 }
-if (!compare.includes('在搜尋頁查看') || !compare.includes('onOpenInSearch')) {
+if (!compare.includes('copy.openSearch') || !compare.includes('onOpenInSearch')) {
   throw new Error('open-in-search missing from compare panel');
 }
 if (!(page + cards).includes('不會自動填入字面') && !(page + cards).includes('由你揀，不代你寫')) {
@@ -137,7 +137,7 @@ if (!cards.includes('池內') || !cards.includes('onLoadMore')) {
 if (!cards.includes('放寬後結果') || !cards.includes('未有足夠近義資料')) {
   throw new Error('relaxed / semantic-gap copy missing');
 }
-if (!compare.includes('排序順位') || !compare.includes('sourceRank')) {
+if (!compare.includes('copy.rank') || !compare.includes('sourceRank')) {
   throw new Error('compare metadata missing sourceRank');
 }
 if (!canvas.includes('onToggleLock') || !canvas.includes('code-summary') || !canvas.includes('is-in-span')) {

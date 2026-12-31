@@ -21,6 +21,11 @@
       "tags": ["ci", "pwa", "local"]
     },
     {
+      "id": "workbench-comparison",
+      "script": "workbench-comparison-self-check.ts",
+      "tags": ["ci", "workbench", "local"]
+    },
+    {
       "id": "workbench-coordinator",
       "script": "workbench-coordinator-self-check.ts",
       "tags": [

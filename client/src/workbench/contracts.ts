@@ -126,7 +126,7 @@ function parseSlot(value: unknown, width: number): WorkbenchSlotConstraintV1 {
   assert(kinds.includes(value.kind as WorkbenchSlotKind), 'slot kind');
   const slot = value as unknown as WorkbenchSlotConstraintV1;
   if (slot.kind === 'code_digit') assert(/^\d$/.test(slot.digit ?? ''), 'slot digit');
-  if (slot.kind === 'literal_char') assert((slot.literal ?? '').length === 1, 'slot literal');
+  if (slot.kind === 'literal_char') assert(typeof slot.literal === 'string' && [...slot.literal].length === 1, 'slot literal');
   if (slot.kind === 'final_anchor' || slot.kind === 'initial_anchor') {
     assert(Boolean(slot.ref), 'slot ref');
     if (slot.refJyutping != null) assert(Boolean(slot.refJyutping.trim()), 'slot refJyutping');
@@ -163,7 +163,7 @@ export function parseReplacementPlanV1(value: unknown): ReplacementPlanV1 {
     assert(
       typeof value.semanticSeed === 'string'
         && value.semanticSeed.length >= 1
-        && value.semanticSeed.length <= WORKBENCH_MAX_SLOTS,
+        && [...value.semanticSeed].length <= WORKBENCH_MAX_SLOTS,
       'semanticSeed',
     );
   }
@@ -230,7 +230,7 @@ function parseCandidate(value: unknown, group: CandidateGroup): WorkbenchCandida
   assert(
     typeof value.literal === 'string'
       && value.literal.length >= 1
-      && value.literal.length <= WORKBENCH_MAX_SLOTS,
+      && [...value.literal].length <= WORKBENCH_MAX_SLOTS,
     'candidate literal',
   );
   assert(typeof value.jyutping === 'string', 'candidate jyutping');
@@ -269,12 +269,13 @@ function parseRelaxation(value: unknown): RelaxationSuggestion {
   assert(typeof value.id === 'string' && value.id.length > 0, 'relaxation id');
   assert(RELAXATION_KINDS.includes(value.kind as RelaxationKind), 'relaxation kind');
   assert(Number.isInteger(value.candidateCount) && Number(value.candidateCount) >= 1, 'relaxation candidateCount');
+  const plan = parseReplacementPlanV1(value.plan);
   const positions = value.positions == null
     ? undefined
     : (() => {
         assert(Array.isArray(value.positions), 'relaxation positions');
         return value.positions.map((pos) => {
-          assert(Number.isInteger(pos) && Number(pos) >= 0 && Number(pos) <= 3, 'relaxation pos');
+          assert(Number.isInteger(pos) && Number(pos) >= 0 && Number(pos) < plan.width, 'relaxation pos');
           return Number(pos);
         });
       })();
@@ -287,7 +288,7 @@ function parseRelaxation(value: unknown): RelaxationSuggestion {
     from: value.from as string | undefined,
     to: value.to as string | undefined,
     candidateCount: Number(value.candidateCount),
-    plan: parseReplacementPlanV1(value.plan),
+    plan,
   };
 }
 

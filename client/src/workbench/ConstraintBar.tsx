@@ -127,6 +127,7 @@ function DimChecklist({
           onChange={(event) => onChange(toggleWhole(picks, event.target.checked))}
         />
         {wholeLabel}
+        {picks.whole && picks.excluded?.length ? `（段內第 ${picks.excluded.map((i) => i + 1).join('、')} 格除外）` : null}
       </label>
       <label className="phoneme-dim__ref" htmlFor={refId}>
         {legend}：

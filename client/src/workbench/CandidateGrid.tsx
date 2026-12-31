@@ -1,7 +1,6 @@
 import { memo, useState } from 'react';
 
 import type { CandidateGroup, CandidateGroups, WorkbenchCandidate } from './contracts.ts';
-import { emptyPoolTip } from './limits.ts';
 import { compactEntryLength } from '../compact-entry.ts';
 
 const GROUPS: Array<[CandidateGroup, string]> = [
@@ -18,8 +17,8 @@ interface Props {
   hasMore: boolean;
   loadingMore?: boolean;
   posFilterActive?: boolean;
-  /** 替換段寬；空池輕提示用（ADR-0069） */
-  spanWidth?: number;
+  stale?: boolean;
+  emptyState?: React.ReactNode;
   relaxed?: { kind: string; from?: string; to?: string } | null;
   semanticGap?: boolean;
   onPreview: (candidate: WorkbenchCandidate, origin: HTMLButtonElement) => void;
@@ -33,7 +32,8 @@ export const CandidateGrid = memo(function CandidateGrid({
   hasMore,
   loadingMore,
   posFilterActive,
-  spanWidth = 0,
+  stale,
+  emptyState,
   relaxed,
   semanticGap,
   onPreview,
@@ -42,27 +42,24 @@ export const CandidateGrid = memo(function CandidateGrid({
   const status = posFilterActive
     ? `篩後 ${loadedCount}／池內 ${total}`
     : `已載 ${loadedCount}／池內 ${total}`;
-  const poolTip = emptyPoolTip(spanWidth, loadedCount);
   const soundOnlyFirst = groups.direct_syn.length === 0
     && groups.semantic_related.length === 0
     && groups.sound_only.length > 0;
   const [expandedEmptyGroups, setExpandedEmptyGroups] = useState<Set<CandidateGroup>>(() => new Set());
 
   return (
-    <section className={`candidate-area${relaxed ? ' is-relaxed' : ''}`} aria-labelledby="candidateHeading">
+    <section className={`candidate-area${relaxed ? ' is-relaxed' : ''}`} aria-labelledby="candidateHeading" inert={stale} aria-busy={stale}>
       <p className="eyebrow">{relaxed ? '已確認放寬，非完全符合' : '由你揀，不代你寫'}</p>
       <h2 id="candidateHeading">{relaxed ? '放寬後結果' : '替換候選'}</h2>
       <p className="candidate-count" role="status">{status}</p>
-      {poolTip ? (
-        <p className="candidate-empty-tip" role="status">{poolTip}</p>
-      ) : null}
+      {loadedCount === 0 && emptyState}
       {semanticGap ? (
         <p className="semantic-gap" role="status">
           未有足夠近義資料；以下只按聲韻與詞頻排列，不是「沒有近義詞」的意思。
         </p>
       ) : null}
       <div>
-        <div className={`candidate-groups${soundOnlyFirst ? ' candidate-groups--sound-first' : ''}`}>
+        {loadedCount > 0 && <div className={`candidate-groups${soundOnlyFirst ? ' candidate-groups--sound-first' : ''}`}>
           {GROUPS.map(([key, label]) => {
             const collapsible = COLLAPSIBLE_EMPTY_GROUPS.has(key) && groups[key].length === 0;
             const expanded = !collapsible || expandedEmptyGroups.has(key);
@@ -96,6 +93,7 @@ export const CandidateGrid = memo(function CandidateGrid({
                     <button
                       type="button"
                       className="candidate-card"
+                      title={candidate.jyutping}
                       data-literal-length={compactEntryLength(candidate.literal)}
                       key={`${candidate.literal}-${candidate.jyutping}`}
                       onClick={(event) => onPreview(candidate, event.currentTarget)}
@@ -111,7 +109,7 @@ export const CandidateGrid = memo(function CandidateGrid({
           </section>
             );
           })}
-        </div>
+        </div>}
         {hasMore && onLoadMore ? (
           <div className="candidate-load-more">
             <button type="button" onClick={onLoadMore} disabled={loadingMore}>

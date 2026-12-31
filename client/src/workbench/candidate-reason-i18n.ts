@@ -1,7 +1,7 @@
 import type { CandidateReasonKind } from './contracts.ts';
 
 const LABELS_ZH: Record<CandidateReasonKind, string> = {
-  tone_exact: '聲調精確符合',
+  tone_exact: '聲調碼相符',
   tone_loose: '聲調按目前檔位鬆配',
   literal_match: '保留指定字面',
   same_final: '韻母相同',
@@ -13,7 +13,7 @@ const LABELS_ZH: Record<CandidateReasonKind, string> = {
 };
 
 const LABELS_ZH_HANS: Record<CandidateReasonKind, string> = {
-  tone_exact: '声调精确符合',
+  tone_exact: '声调码相符',
   tone_loose: '声调按目前档位松配',
   literal_match: '保留指定字面',
   same_final: '韵母相同',
@@ -24,6 +24,18 @@ const LABELS_ZH_HANS: Record<CandidateReasonKind, string> = {
   relaxed_constraint: '使用已确认的放宽条件',
 };
 
-export function candidateReasonLabel(kind: CandidateReasonKind, lang: 'zh' | 'zh-Hans' = 'zh'): string {
-  return (lang === 'zh-Hans' ? LABELS_ZH_HANS : LABELS_ZH)[kind];
+const LABELS_EN: Record<CandidateReasonKind, string> = {
+  tone_exact: 'Matching tone code',
+  tone_loose: 'Tone matches at this precision',
+  literal_match: 'Required character',
+  same_final: 'Same final',
+  same_initial: 'Same initial',
+  direct_syn: 'Direct synonym',
+  semantic_related: 'Related meaning',
+  frequency_rank: 'Ranked by frequency and preferred reading',
+  relaxed_constraint: 'Uses the confirmed relaxation',
+};
+
+export function candidateReasonLabel(kind: CandidateReasonKind, lang: 'zh' | 'zh-Hans' | 'en' = 'zh'): string {
+  return (lang === 'en' ? LABELS_EN : lang === 'zh-Hans' ? LABELS_ZH_HANS : LABELS_ZH)[kind];
 }

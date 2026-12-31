@@ -21,6 +21,6 @@ assert(app.includes('consumeOpenSearch(sessionStorage)'), 'search must consume o
 assert(app.includes('PutInWorkbenchModal'), 'put confirmation modal missing');
 assert(modal.includes('取代整句') && modal.includes('插入到已鎖範圍'), 'modal actions missing');
 assert(modal.includes('字數不符') || modal.includes('已鎖範圍是'), 'insert width guard copy missing');
-assert(compare.includes('在搜尋頁查看'), 'compare open-in-search missing');
+assert(compare.includes('copy.openSearch') && compare.includes('onClick={onOpenInSearch}'), 'compare open-in-search missing');
 
 console.log('workbench bridge UI self-check ok');

@@ -11,6 +11,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function validPicks(value: unknown): boolean {
   return isRecord(value)
     && typeof value.whole === 'boolean'
+    && (value.excluded == null || (Array.isArray(value.excluded) && value.excluded.every(Number.isInteger)))
     && typeof value.head === 'boolean'
     && typeof value.tail === 'boolean'
     && Array.isArray(value.middles)
