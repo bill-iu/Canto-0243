@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { getWorkbenchCopy } from '../../shared/workbench-i18n.mjs';
 
 const page = fs.readFileSync('src/workbench/WorkbenchPage.tsx', 'utf8');
 const canvas = fs.readFileSync('src/workbench/SentenceCanvas.tsx', 'utf8');
@@ -24,7 +25,7 @@ assert(constraints.includes('onUndo') && constraints.includes('復原最近一�
 assert(canvas.includes('onDoubleClick') && canvas.includes('span-hand-input'), 'manual edit surfaces missing');
 assert(canvas.includes('span-hand-toggle') && canvas.includes('disabled={!span}'), '✎ toggle must disable without span');
 assert(compare.includes('headingRef.current?.focus()'), 'compare panel must move focus on open');
-assert(compare.includes("event.key === 'Escape'"), 'compare panel must close on Escape');
+assert(page.includes("event.key === 'Escape' && open") && page.includes('closePreview();'), 'compare panel must close on Escape');
 assert(page.includes('previewOrigin.current?.focus()'), 'closing compare must restore focus');
 assert(page.includes('[data-line-slot=') && page.includes('.focus()'), 'apply must return focus to slot');
 assert(cards.includes('aria-labelledby="candidateHeading"'), 'candidate region needs heading');
@@ -41,7 +42,7 @@ assert(seams.includes('writing-mode: horizontal-tb'), 'seam test must guard hori
 assert(canvas.includes('line-slot__warn') || canvas.includes('讀音未收錄'), 'unresolved must stay announced');
 assert(canvas.includes('slot-reading-footer'), 'reading footer row required for equal height');
 assert(!canvas.includes('className="slot-warning"'), 'unresolved must not use footer warning text');
-assert(page.includes('尚未鎖定替換段'), 'empty span must announce waiting state');
+assert(page.includes('copy.noSelection') && getWorkbenchCopy('zh').noSelection.includes('尚未鎖定替換段'), 'empty span must announce waiting state');
 assert(!page.includes('slot.locked && slot.surface'), 'lock must not emit literal_char');
 
 console.log('workbench accessibility self-check ok');

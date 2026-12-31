@@ -7,7 +7,7 @@ import { createLineDraft, lineDraftReducer, type LineDraft } from '../line-draft
 import { parseLineInput } from '../line-input.ts';
 import { toggleLockKeepingSpan } from '../replacement-span.ts';
 import { defaultConstraintsUI } from './defaults.ts';
-import { fitConstraintsToSpan, syncPhonemeFromConstraints } from './phoneme.ts';
+import { fitConstraintsToSpan, removePhonemePick, syncPhonemeFromConstraints } from './phoneme.ts';
 import type {
   ConstraintsUI,
   SessionAction,
@@ -32,15 +32,12 @@ function alignVersion(draft: LineDraft | null, version: number): LineDraft | nul
 function commit(
   session: WorkbenchSession,
   next: { draft: LineDraft | null; constraints: ConstraintsUI },
-  opts: { undo?: boolean; syncPhoneme?: boolean } = {},
+  opts: { undo?: boolean } = {},
 ): WorkbenchSession {
   const version = session.version + 1;
   let draft = next.draft;
   if (draft) {
-    // 預設由 constraintsUI 寫 phoneme 錨；放寬後跟 plan 槽位時可 skip，避免 picks 重注已移除嘅錨
-    if (opts.syncPhoneme !== false) {
-      draft = syncPhonemeFromConstraints(draft, next.constraints);
-    }
+    draft = syncPhonemeFromConstraints(draft, next.constraints);
     draft = alignVersion(draft, version)!;
   }
   return {
@@ -158,19 +155,21 @@ export function sessionReducer(session: WorkbenchSession, action: SessionAction)
     case 'apply_relaxation': {
       if (!session.draft?.selection) return session;
       if (action.selectionVersion !== session.version) return session;
-      const { start } = session.draft.selection;
+      const { start, width } = session.draft.selection;
+      if (action.plan.selectionVersion !== session.version || action.plan.width !== width) return session;
+      const outside = session.draft.constraints.filter((item) => item.pos < start || item.pos >= start + width);
       const remapped = action.plan.slots.map((slot) => ({ ...slot, pos: slot.pos + start }));
       const nextDraft = lineDraftReducer(session.draft, {
         type: 'apply_relaxation',
         selectionVersion: session.draft.version,
         relaxationId: action.relaxationId,
-        constraints: remapped,
+        constraints: [...outside, ...remapped],
       });
       if (nextDraft === session.draft) return session;
       let constraints: ConstraintsUI = {
         ...session.constraints,
         mode: action.plan.mode,
-        semanticIntent: action.plan.semanticIntent,
+        semanticIntent: action.kind === 'semantic_ranked' ? 'ranked' : session.constraints.semanticIntent,
       };
       // remove_code：碼檔必須跟建議 plan，否則 derive 用 same_tone 會重注碼
       if (action.kind === 'remove_code') {
@@ -181,7 +180,23 @@ export function sessionReducer(session: WorkbenchSession, action: SessionAction)
           explicitCode: codeNext.explicit,
         };
       }
-      return commit(session, { draft: nextDraft, constraints }, { undo: true, syncPhoneme: false });
+      if (action.kind === 'remove_final' || action.kind === 'remove_initial') {
+        const rhyme = action.kind === 'remove_final';
+        const kind = rhyme ? 'final_anchor' : 'initial_anchor';
+        const removed = session.draft.constraints.find((item) => item.kind === kind
+          && item.pos >= start && item.pos < start + width
+          && !remapped.some((other) => other.kind === kind && other.pos === item.pos));
+        if (!removed) return session;
+        const { picks, ref } = removePhonemePick(
+          rhyme ? constraints.rhymePicks : constraints.initialPicks,
+          rhyme ? constraints.rhymeRef : constraints.initialRef,
+          width, removed.pos - start,
+        );
+        constraints = rhyme
+          ? { ...constraints, rhymePicks: picks, rhymeRef: ref }
+          : { ...constraints, initialPicks: picks, initialRef: ref };
+      }
+      return commit(session, { draft: nextDraft, constraints }, { undo: true });
     }
     case 'set_mode': {
       if (session.constraints.mode === action.mode) return session;

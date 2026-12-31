@@ -19,6 +19,8 @@ export interface WorkbenchNotice {
 export interface WorkbenchActiveRelaxation {
   id: string;
   kind: import('./contracts.ts').RelaxationKind;
+  position?: number;
+  detail?: string;
   from?: string;
   to?: string;
 }
@@ -76,6 +78,9 @@ const WORKFLOW_RESETTING_ACTIONS = new Set<SessionAction['type']>([
   'toggle_lock',
   'clear_locks',
   'set_mode',
+  'set_rhyme_profile',
+  'choose_reading',
+  'merge_ref_readings',
   'set_semantic',
   'set_code_constraint',
   'set_explicit_code',
@@ -136,7 +141,7 @@ export function workbenchCoordinatorReducer(
           code: choice.code,
         });
       }
-      return { ...state, session, readings: action.readings, notice: null };
+      return { ...state, session, preview: session === state.session ? state.preview : null, readings: action.readings, notice: null };
     }
     case 'reading_failed':
       return state.session.version === action.version
@@ -153,7 +158,7 @@ export function workbenchCoordinatorReducer(
         ? { ...state, activeRelaxation: action.relaxation }
         : state;
     case 'set_pos_filter':
-      return { ...state, posFilter: action.posFilter };
+      return { ...state, preview: null, posFilter: action.posFilter };
     case 'set_notice':
       return { ...state, notice: action.notice };
     case 'set_span_error':

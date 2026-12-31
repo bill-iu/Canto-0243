@@ -45,7 +45,7 @@ export function applyCreatorPosFilter(
   return {
     ...next,
     exact,
-    relaxation: filteredCount === 0 && engineTotalOf(next) > 0 ? null : next.relaxation,
+    relaxation: filteredCount === 0 && groupCount(next.exact) > 0 ? null : next.relaxation,
   };
 }
 

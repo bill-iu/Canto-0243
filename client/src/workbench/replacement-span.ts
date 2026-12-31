@@ -52,6 +52,8 @@ export function toggleLockKeepingSpan(draft: LineDraft, pos: number): ToggleLock
 
 export interface PhonemeDimPicks {
   whole: boolean;
+  /** Confirmed exceptions when the span is too wide for middle checkboxes. */
+  excluded?: number[];
   head: boolean;
   tail: boolean;
   /** 0-based offsets within span that are neither head-only nor tail-only intents — middles. */
@@ -80,7 +82,7 @@ export function spanPositionOptions(width: number): Array<{ key: 'head' | 'tail'
 
 function offsetsFromPicks(picks: PhonemeDimPicks, width: number): number[] {
   if (picks.whole) {
-    return Array.from({ length: width }, (_, i) => i);
+    return Array.from({ length: width }, (_, i) => i).filter((i) => !picks.excluded?.includes(i));
   }
   const out = new Set<number>();
   if (picks.head) out.add(0);
@@ -95,10 +97,23 @@ export function phonemeCheckedOffsets(picks: PhonemeDimPicks, width: number): nu
   return offsetsFromPicks(picks, width);
 }
 
+export function picksFromOffsets(offsets: number[], width: number): PhonemeDimPicks {
+  const middles = offsets.filter((i) => i > 0 && i < width - 1);
+  if (middles.length && width > WORKBENCH_PHONEME_MIDDLE_MAX_WIDTH) {
+    const excluded = Array.from({ length: width }, (_, i) => i).filter((i) => !offsets.includes(i));
+    return { ...emptyPhonemeDimPicks(), whole: true, excluded };
+  }
+  return { whole: false, head: offsets.includes(0), tail: width > 1 && offsets.includes(width - 1), middles };
+}
+
 /** Drop invalid middle picks after span width changes; keep head/tail/whole. */
 export function sanitizePhonemeDimPicks(picks: PhonemeDimPicks, width: number): PhonemeDimPicks {
   if (width <= 0) return emptyPhonemeDimPicks();
-  if (picks.whole) return { whole: true, head: false, tail: false, middles: [] };
+  if (picks.whole) {
+    const excluded = picks.excluded?.filter((i) => i >= 0 && i < width);
+    if (excluded?.length) return picksFromOffsets(phonemeCheckedOffsets(picks, width), width);
+    return { whole: true, head: false, tail: false, middles: [] };
+  }
   const allowMiddles = width <= WORKBENCH_PHONEME_MIDDLE_MAX_WIDTH;
   return {
     whole: false,

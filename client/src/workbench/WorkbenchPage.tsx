@@ -34,7 +34,8 @@ import {
 import { workbenchIntroCopy } from './intro-copy.ts';
 import { WORKBENCH_LINE_INPUT_COPY } from './line-input-copy.ts';
 import { parsePhonemeRef } from './manual-slot-input.ts';
-import { relaxationKindLabel } from './relaxation-i18n.ts';
+import { compareCandidate, describeRelaxation, relaxationLabel } from './candidate-comparison.ts';
+import { emptyPoolTip } from './limits.ts';
 import { phonemeCheckedOffsets, type PhonemeDimPicks } from './replacement-span.ts';
 import {
   derivePlanBase,
@@ -348,13 +349,23 @@ export function WorkbenchPage({
     posFilter,
     active,
   );
+  const response = candidates.current && candidates.response?.selectionVersion === session.version
+    ? candidates.response : null;
+  const rows = preview && draft && planBase && response
+    ? compareCandidate(draft, planBase, preview, uiLang) : null;
   const semanticGap = Boolean(
-    planBase
-    && planBase.semanticIntent !== 'off'
-    && candidates.response
-    && candidates.response.exact.direct_syn.length === 0
-    && candidates.response.exact.semantic_related.length === 0,
+    planBase?.semanticIntent === 'ranked' && response && candidates.loadedCount > 0
+    && !response.exact.direct_syn.length && !response.exact.semantic_related.length,
   );
+  const filteredOut = isPosFilterActive(posFilter) && candidates.fetchedCount > 0 && !candidates.loadedCount;
+  const empty = response && !candidates.loading && !candidates.error && candidates.loadedCount === 0;
+  const suggestion = empty && !filteredOut && !candidates.hasMore && planBase
+    && response.relaxation?.plan.selectionVersion === session.version
+    && response.relaxation.plan.width === planBase.width && response.relaxation.candidateCount > 0
+    ? response.relaxation : null;
+  const change = suggestion && planBase && draft?.selection
+    ? describeRelaxation(suggestion, planBase, draft.selection.start) : null;
+  const relaxation = activeRelaxation ? relaxationLabel(activeRelaxation, uiLang) : undefined;
 
   const closePreview = () => {
     dismissPreview();
@@ -363,9 +374,9 @@ export function WorkbenchPage({
 
   const applyPreview = (candidate: WorkbenchCandidate) => {
     const current = session;
-    if (!current.draft?.selection) return;
+    if (!current.draft?.selection || !response || !rows || candidate !== preview) return;
     coordinator.actions.applyCandidate({
-      selectionVersion: candidates.response?.selectionVersion ?? current.version,
+      selectionVersion: response.selectionVersion,
       literal: candidate.literal,
       jyutping: candidate.jyutping,
       code: candidate.code,
@@ -396,7 +407,8 @@ export function WorkbenchPage({
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isTypingTarget(event.target)) return;
+      if (event.defaultPrevented || event.isComposing || isTypingTarget(event.target)) return;
+      if (event.altKey || ((event.ctrlKey || event.metaKey) && event.key !== 'z')) return;
       const current = session;
       const open = preview;
 
@@ -426,10 +438,11 @@ export function WorkbenchPage({
         return;
       }
       if (event.key === 'Enter') {
-        if (event.target instanceof HTMLElement && event.target.closest('[data-line-slot]')) return;
-        const candidate = firstCandidate(candidates.response?.exact);
+        if (open || (event.target instanceof HTMLElement && event.target.closest('button,a,[role="button"],[data-line-slot]'))) return;
+        const candidate = firstCandidate(response?.exact);
         if (!candidate) return;
         event.preventDefault();
+        previewOrigin.current = document.querySelector<HTMLButtonElement>('.candidate-card');
         previewCandidate(candidate);
       }
     };
@@ -597,13 +610,19 @@ export function WorkbenchPage({
             <div className="candidate-status" aria-live="polite">
               {!draft.selection
                 ? copy.noSelection
-                : candidates.loading
+                : candidates.loading || (!response && !candidates.error)
                   ? copy.organizingCandidates
                   : candidates.error
                     ? copy.candidatesUnavailable
                     : ''}
             </div>
-            {candidates.response ? (
+            {relaxation && (
+              <div className="relaxation-active" role="status">
+                <span>{copy.relaxed} · {relaxation}</span>
+                {canUndo && <button type="button" onClick={performUndo}>{copy.undoRelax}</button>}
+              </div>
+            )}
+            {!suggestion && planBase && candidates.response && (response || (candidates.loadedCount > 0 && !candidates.error)) ? (
               <CandidateGrid
                 groups={candidates.response.exact}
                 total={candidates.engineTotal}
@@ -611,47 +630,56 @@ export function WorkbenchPage({
                 hasMore={candidates.hasMore}
                 loadingMore={candidates.loading && candidates.hasMore}
                 posFilterActive={isPosFilterActive(posFilter)}
-                spanWidth={draft.selection?.width ?? 0}
+                stale={!response}
+                emptyState={empty && (
+                  <div className="candidate-empty-tip" role="status">
+                    {filteredOut ? (
+                      <>
+                        <p>{copy.filterEmpty}</p>
+                        <button type="button" onClick={() => changePosFilter(resetPosFilter())}>{copy.filterClear}</button>
+                      </>
+                    ) : !candidates.hasMore && (
+                      <>
+                        <strong>{copy.noMatch}</strong>
+                        <p>{emptyPoolTip(planBase.width, 0) ?? copy.manualHint}</p>
+                      </>
+                    )}
+                    {candidates.hasMore && <p>{copy.moreHint}</p>}
+                  </div>
+                )}
                 relaxed={activeRelaxation}
                 semanticGap={semanticGap}
                 onPreview={handlePreview}
                 onLoadMore={candidates.loadMore}
               />
             ) : null}
-            {candidates.response?.relaxation ? (
+            {suggestion && change ? (
               <section className="relaxation-card" aria-labelledby="relaxHeading">
-                <div>
+                <div role="status">
                   <p className="eyebrow">{copy.relaxEyebrow}</p>
                   <h2 id="relaxHeading">
                     {formatWorkbenchCopy(copy.relaxTitle, {
-                      kind: relaxationKindLabel(candidates.response.relaxation.kind, uiLang),
+                      kind: relaxationLabel(change, uiLang),
                     })}
                   </h2>
                   <p>
                     {isPosFilterActive(posFilter)
                       ? copy.filterCountHidden
                       : formatWorkbenchCopy(copy.relaxEstimate, {
-                        count: candidates.response.relaxation.candidateCount,
+                        count: suggestion.candidateCount,
                       })}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
-                    if (!draft.selection || !candidates.response?.relaxation) return;
-                    const suggestion = candidates.response.relaxation;
                     coordinator.actions.applyRelaxation({
-                      selectionVersion: session.version,
+                      selectionVersion: suggestion.plan.selectionVersion,
                       relaxationId: suggestion.id,
                       kind: suggestion.kind,
                       plan: suggestion.plan,
                     });
-                    rememberRelaxation({
-                      id: suggestion.id,
-                      kind: suggestion.kind,
-                      from: suggestion.from,
-                      to: suggestion.to,
-                    }, session.version + 1);
+                    rememberRelaxation(change, session.version + 1);
                   }}
                 >
                   {copy.relaxConfirm}
@@ -669,17 +697,20 @@ export function WorkbenchPage({
         <button
           type="button"
           className="workbench-return-to-input"
+          data-inline={empty || undefined}
           aria-label={copy.returnInputAria}
           onClick={returnToInput}
         >
           {copy.returnInput}
         </button>
       ) : null}
-      {preview && draft?.selection ? (
+      {preview && draft?.selection && response ? (
         <ComparePanel
           candidate={preview}
           draft={draft}
-          lang={uiLang === 'en' ? 'zh' : uiLang}
+          rows={rows}
+          relaxation={relaxation}
+          lang={uiLang}
           onClose={closePreview}
           onApply={() => applyPreview(preview)}
           onOpenInSearch={() => openInSearch(preview.literal)}

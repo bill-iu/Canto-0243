@@ -8,6 +8,8 @@ import {
   buildPhonemeAnchors,
   emptyPhonemeDimPicks,
   phonemeCheckedOffsets,
+  picksFromOffsets,
+  type PhonemeDimPicks,
   replacementSpanFromLocks,
   sanitizePhonemeDimPicks,
   withPhonemeAnchors,
@@ -43,6 +45,20 @@ export function syncPhonemeFromConstraints(draft: LineDraft, constraints: Constr
       refMap(constraints),
     ),
   );
+}
+
+// References follow the ordered checked offsets, not the absolute sentence positions.
+export function removePhonemePick(
+  picks: PhonemeDimPicks, ref: string, width: number, offset: number,
+) {
+  const offsets = phonemeCheckedOffsets(picks, width);
+  const parsed = parsePhonemeRef(ref, offsets.length);
+  const kept = offsets.filter((i) => i !== offset);
+  return {
+    picks: picksFromOffsets(kept, width),
+    ref: parsed.ok && parsed.chars
+      ? parsed.chars.filter((_, i) => offsets[i] !== offset).join('') : ref,
+  };
 }
 
 /** 段寬變更時裁剪 picks／explicit。 */

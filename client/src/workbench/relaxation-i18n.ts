@@ -4,7 +4,7 @@ const LABELS_ZH: Record<RelaxationKind, string> = {
   remove_code: '暫時唔限定聲調碼',
   remove_final: '暫時唔跟同韻',
   remove_initial: '暫時唔跟同聲',
-  semantic_ranked: '容許更廣嘅近義排序',
+  semantic_ranked: '由只限直接近義改為近義優先',
   loosen_mode: '放寬聲調精度一檔',
 };
 
@@ -12,7 +12,7 @@ const LABELS_ZH_HANS: Record<RelaxationKind, string> = {
   remove_code: '暂时唔限定声调码',
   remove_final: '暂时唔跟同韵',
   remove_initial: '暂时唔跟同声',
-  semantic_ranked: '容许更广嘅近义排序',
+  semantic_ranked: '由只限直接近义改为近义优先',
   loosen_mode: '放宽声调精度一档',
 };
 
@@ -20,7 +20,7 @@ const LABELS_EN: Record<RelaxationKind, string> = {
   remove_code: 'Drop tone-code matching for now',
   remove_final: 'Drop same-rhyme matching for now',
   remove_initial: 'Drop same-initial matching for now',
-  semantic_ranked: 'Allow a broader synonym ranking',
+  semantic_ranked: 'Prioritise synonyms instead of requiring a direct synonym',
   loosen_mode: 'Loosen tone precision by one step',
 };
 
